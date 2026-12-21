@@ -1,13 +1,11 @@
 use crate::models::player::Player;
 use chrono::{DateTime, FixedOffset};
-use lazy_static::lazy_static;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 use validator::Validate;
 
-lazy_static! {
-    static ref HANDLE_REGEX: Regex = Regex::new(r"^[a-zA-Z0-9_]+$").unwrap();
-}
+static HANDLE_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-zA-Z0-9_]+$").unwrap());
 
 /// Data Transfer Object for Player
 #[derive(Debug, Serialize, Deserialize, Validate, Clone, PartialEq)]
@@ -43,7 +41,7 @@ pub struct CreatePlayerRequest {
     /// User's display name
     #[serde(alias = "handle")]
     #[validate(length(min = 3, max = 50))]
-    #[validate(regex = "HANDLE_REGEX")]
+    #[validate(regex(path = *HANDLE_REGEX))]
     pub username: String,
 
     /// User's password
@@ -186,7 +184,7 @@ pub struct UpdateEmailRequest {
 pub struct UpdateHandleRequest {
     /// New handle/username
     #[validate(length(min = 3, max = 50))]
-    #[validate(regex = "HANDLE_REGEX")]
+    #[validate(regex(path = *HANDLE_REGEX))]
     pub handle: String,
 
     /// Current password for verification
@@ -200,7 +198,7 @@ pub struct AdminCreatePlayerRequest {
     #[validate(length(min = 1, max = 100))]
     pub firstname: String,
     #[validate(length(min = 3, max = 50))]
-    #[validate(regex = "HANDLE_REGEX")]
+    #[validate(regex(path = *HANDLE_REGEX))]
     pub handle: String,
     #[validate(email(message = "Invalid email format"))]
     pub email: String,
@@ -216,7 +214,7 @@ pub struct AdminUpdatePlayerRequest {
     #[validate(length(min = 1, max = 100))]
     pub firstname: Option<String>,
     #[validate(length(min = 3, max = 50))]
-    #[validate(regex = "HANDLE_REGEX")]
+    #[validate(regex(path = *HANDLE_REGEX))]
     pub handle: Option<String>,
     #[validate(email(message = "Invalid email format"))]
     pub email: Option<String>,

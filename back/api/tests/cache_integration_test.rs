@@ -22,7 +22,7 @@ async fn test_game_cache_integration() {
         }
     };
     // Skip gracefully if Redis is not reachable (local dev without Redis).
-    if client.get_async_connection().await.is_err() {
+    if client.get_multiplexed_async_connection().await.is_err() {
         eprintln!("Skipping test_game_cache_integration: Redis not reachable");
         return;
     }
@@ -85,7 +85,7 @@ async fn test_venue_cache_integration() {
             return;
         }
     };
-    if client.get_async_connection().await.is_err() {
+    if client.get_multiplexed_async_connection().await.is_err() {
         eprintln!("Skipping test_venue_cache_integration: Redis not reachable");
         return;
     }
@@ -157,7 +157,7 @@ async fn test_player_cache_integration() {
             return;
         }
     };
-    if client.get_async_connection().await.is_err() {
+    if client.get_multiplexed_async_connection().await.is_err() {
         eprintln!("Skipping test_player_cache_integration: Redis not reachable");
         return;
     }
@@ -287,7 +287,7 @@ async fn test_cache_ttl_respect() {
             return;
         }
     };
-    if client.get_async_connection().await.is_err() {
+    if client.get_multiplexed_async_connection().await.is_err() {
         eprintln!("Skipping test_cache_ttl_respect: Redis not reachable");
         return;
     }
@@ -349,7 +349,7 @@ async fn test_cache_pattern_invalidation_complex() {
             return;
         }
     };
-    if client.get_async_connection().await.is_err() {
+    if client.get_multiplexed_async_connection().await.is_err() {
         eprintln!("Skipping test_cache_pattern_invalidation_complex: Redis not reachable");
         return;
     }

@@ -8,6 +8,7 @@ How documentation is organized and where to add or find things. The project foll
 docs/
 ├── README.md                    # Documentation index (start here)
 ├── DAILY_WORKFLOW.md            # Primary dev cheat sheet (prod snapshot, start commands)
+├── RELEASE.md                   # Production release path (gate, GHCR SHA, deploy)
 ├── WORKFLOW.txt                 # Short workflow: CI, backend, frontend, production
 ├── PROJECT_STRUCTURE.md         # Single source of truth for repo layout
 ├── SURREALDB_ID_CONVENTIONS.md  # Record IDs (Thing vs string) — follow this
@@ -37,8 +38,8 @@ docs/
 
 ## Deployment
 
-- **Primary:** `docs/GHCR_SETUP.md` – Build on push to main, pull from GHCR on production.
-- Workflow docs (e.g. `DAILY_WORKFLOW.md`, `TEST_THEN_DEPLOY_WORKFLOW.md`) reference this for production deploy.
+- **Primary:** `docs/RELEASE.md` – Push to main, CI gate, SHA-tagged GHCR images, `./scripts/release.sh`.
+- Daily workflow docs reference `RELEASE.md` for production. Do not follow archived deploy guides.
 
 ## Categories
 
@@ -58,7 +59,7 @@ docs/
 4. **Workflow / CI:** `docs/WORKFLOW.txt` – Script entrypoints in one page.
 5. **Setup (one-time):** `docs/setup/DEVELOPMENT_SETUP.md` – Env files, troubleshooting.
 6. **Testing:** `docs/testing/HOW_TO_RUN_TESTS.md`.
-7. **Deployment:** `docs/GHCR_SETUP.md`.
+7. **Deployment:** `docs/RELEASE.md`.
 8. **SurrealDB IDs:** `docs/SURREALDB_ID_CONVENTIONS.md` – Record id vs string, type::record (v3), INSIDE bindings.
 9. **Tauri + browser:** `docs/TAURI_BROWSER_PATTERN.md` – One frontend, two runtimes.
 

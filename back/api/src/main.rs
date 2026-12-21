@@ -34,7 +34,7 @@ async fn shutdown_signal() {
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
-    dotenv::dotenv().ok();
+    dotenvy::dotenv().ok();
     let logging = LoggingConfig::from_env();
     let _obs: AppSpanGuard = init_observability(&logging).map_err(std::io::Error::other)?;
 

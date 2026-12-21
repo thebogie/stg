@@ -3,7 +3,7 @@
 # Actions → Build Tauri apps → Run workflow (pick branch, desktop and/or Android).
 # Artifacts: tauri-app, tauri-android-apk
 #
-# See deploy/WEB_AND_TAURI.md
+# See front/tauri/README.md
 
 name: Build Tauri apps
 

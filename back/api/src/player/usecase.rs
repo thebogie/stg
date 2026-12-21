@@ -89,14 +89,10 @@ impl<R: PlayerRepository> PlayerUseCase for PlayerUseCaseImpl<R> {
         }
 
         // Hash the password
-        let salt_string = argon2::password_hash::SaltString::generate(
-            &mut argon2::password_hash::rand_core::OsRng,
-        );
-        let salt = Argon2::default()
-            .hash_password(registration.password.as_bytes(), &salt_string)
-            .map_err(|e| PlayerError::DatabaseError(format!("Failed to hash password: {}", e)))?;
-
-        let hashed_password = salt.to_string();
+        let hashed_password = Argon2::default()
+            .hash_password(registration.password.as_bytes())
+            .map_err(|e| PlayerError::DatabaseError(format!("Failed to hash password: {}", e)))?
+            .to_string();
 
         // Create new player
         let player = Player::new_for_db(
@@ -218,15 +214,10 @@ impl<R: PlayerRepository> PlayerUseCase for PlayerUseCaseImpl<R> {
         }
 
         // Hash the new password
-        let salt_string = argon2::password_hash::SaltString::generate(
-            &mut argon2::password_hash::rand_core::OsRng,
-        );
-        let salt = Argon2::default()
-            .hash_password(new_password.as_bytes(), &salt_string)
-            .map_err(|e| PlayerError::DatabaseError(format!("Failed to hash password: {}", e)))?;
-
-        // Update password
-        player.password = salt.to_string();
+        player.password = Argon2::default()
+            .hash_password(new_password.as_bytes())
+            .map_err(|e| PlayerError::DatabaseError(format!("Failed to hash password: {}", e)))?
+            .to_string();
 
         // Save to database
         self.repo
@@ -309,14 +300,10 @@ impl<R: PlayerRepository> PlayerUseCase for PlayerUseCaseImpl<R> {
             .await
             .ok_or(PlayerError::NotFound)?;
 
-        let salt_string = argon2::password_hash::SaltString::generate(
-            &mut argon2::password_hash::rand_core::OsRng,
-        );
-        let salt = Argon2::default()
-            .hash_password(new_password.as_bytes(), &salt_string)
-            .map_err(|e| PlayerError::DatabaseError(format!("Failed to hash password: {}", e)))?;
-
-        player.password = salt.to_string();
+        player.password = Argon2::default()
+            .hash_password(new_password.as_bytes())
+            .map_err(|e| PlayerError::DatabaseError(format!("Failed to hash password: {}", e)))?
+            .to_string();
 
         // Note: existing Redis sessions remain valid until expiry.
         self.repo
@@ -340,18 +327,16 @@ impl<R: PlayerRepository> PlayerUseCase for PlayerUseCaseImpl<R> {
             return Err(PlayerError::AlreadyExists);
         }
 
-        let salt_string = argon2::password_hash::SaltString::generate(
-            &mut argon2::password_hash::rand_core::OsRng,
-        );
-        let salt = Argon2::default()
-            .hash_password(request.password.as_bytes(), &salt_string)
-            .map_err(|e| PlayerError::DatabaseError(format!("Failed to hash password: {}", e)))?;
+        let hashed_password = Argon2::default()
+            .hash_password(request.password.as_bytes())
+            .map_err(|e| PlayerError::DatabaseError(format!("Failed to hash password: {}", e)))?
+            .to_string();
 
         let player = Player::new_for_db(
             request.firstname.clone(),
             request.handle.clone(),
             request.email.clone(),
-            salt.to_string(),
+            hashed_password,
             Utc::now().fixed_offset(),
             request.is_admin,
         )

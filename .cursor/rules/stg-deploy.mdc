@@ -6,7 +6,9 @@ alwaysApply: false
 
 # Deploy (`deploy/`)
 
-- **`docker-compose.yml`** defines SurrealDB, Redis, and the **backend** service for local/CI-style runs. Used by **`./scripts/start-back.sh`** and **`./ci-local.sh`** (with `config/.env.prod` patterns as documented).
+- **`docker-compose.yml`** is the product stack: SurrealDB, Redis, Ollama, backend, Playwright worker, and frontend. Used by **`./scripts/start-back.sh`**, **`./ci-local.sh`**, the prod gate, and production `deploy_stg.sh`.
+- **`docker-compose.full.yml`** is a compatibility include of `docker-compose.yml` for older systemd units. New deploys use `docker-compose.yml`.
 - Prefer **small, intentional** changes: ports and env vars should stay consistent with **`scripts/load-env.sh`** and **`config/`** templates.
-- Frontend is started **outside** this compose (see **`./scripts/start-front.sh`**). Do not assume the WASM app is a service in this file unless the project explicitly adds it.
+- Hybrid debug starts deps from this same file, then runs the backend on the host and Trunk via **`./scripts/start-front.sh`**.
 - After compose changes, verify stack start/stop: **`./scripts/start-back.sh`** and **`./scripts/stop-back.sh`** (or CI integration path).
+- Prod env: canonical template is **`config/env.prod.template`**; keep **`deploy/config/env.prod.template`** identical.

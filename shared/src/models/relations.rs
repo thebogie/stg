@@ -227,7 +227,7 @@ mod tests {
         let result = relation.validate();
         assert!(result.is_err());
         let errors = result.unwrap_err();
-        assert!(errors.field_errors().contains_key("_to"));
+        assert!(errors.field_errors().contains_key("to"));
     }
 
     #[test]
@@ -237,7 +237,7 @@ mod tests {
         let result = relation.validate();
         assert!(result.is_err());
         let errors = result.unwrap_err();
-        assert!(errors.field_errors().contains_key("_from"));
+        assert!(errors.field_errors().contains_key("from"));
     }
 
     #[test]
@@ -247,7 +247,7 @@ mod tests {
         let result = relation.validate();
         assert!(result.is_err());
         let errors = result.unwrap_err();
-        assert!(errors.field_errors().contains_key("_label"));
+        assert!(errors.field_errors().contains_key("label"));
     }
 
     #[test]
@@ -314,7 +314,7 @@ mod tests {
         let result = relation.validate();
         assert!(result.is_err());
         let errors = result.unwrap_err();
-        assert!(errors.field_errors().contains_key("_to"));
+        assert!(errors.field_errors().contains_key("to"));
     }
 
     #[test]
@@ -392,7 +392,7 @@ mod tests {
         let result = relation.validate();
         assert!(result.is_err());
         let errors = result.unwrap_err();
-        assert!(errors.field_errors().contains_key("_to"));
+        assert!(errors.field_errors().contains_key("to"));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 #!/bin/bash
-# Start dependency containers (no backend). Use with local backend for quick iteration.
-# Default: SurrealDB + Redis + Ollama.
+# Hybrid debug: start dependency containers only (no backend/frontend images).
+# Default daily run is the full Docker stack: ./scripts/start-back.sh
+# Default deps: SurrealDB + Redis + Ollama.
 # When PLAYWRIGHT_MODE=queue in config/.env.*, also starts playwright-worker (Sell → BGG).
 # Usage: ./scripts/start-deps.sh [dev] [--no-build]
 #        Then run: just backend-watch (terminal 2) and ./scripts/start-front.sh (terminal 3)
@@ -63,6 +64,9 @@ if [ "$RUST_ENV" = "dev" ] || [ "$RUST_ENV" = "development" ]; then
     WIPED=1
   fi
 fi
+
+# Hybrid mode: free host ports used by the full Docker app containers.
+docker stop stg-backend stg-frontend >/dev/null 2>&1 || true
 
 # Start deps (no backend container)
 if [ "${PLAYWRIGHT_MODE,,}" = "queue" ]; then

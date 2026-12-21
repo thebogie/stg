@@ -6,7 +6,7 @@ alwaysApply: true
 # STG — core context
 
 - **Cargo workspace root** = repo root. Backend crate package name is **`backend`**; sources live under `back/api/`.
-- **Clients:** `front/web` (Yew + Trunk + WASM), `front/tauri` (shell around the same web app). **Stack:** SurrealDB + Redis + API in `deploy/docker-compose.yml`; frontend is usually **not** in that compose.
+- **Clients:** `front/web` (Yew + Trunk + WASM), `front/tauri` (shell around the same web app). **Stack:** SurrealDB + Redis + API + frontend in `deploy/docker-compose.yml`. Default local run: `./scripts/start-back.sh`. Hybrid debug: `start-deps.sh` + host backend + `start-front.sh`.
 - **Local Docker state:** gitignored **`data/`** (`data/dev`, `data/prod`, `data/ci-*`); **`config/`** = env only; **`deploy/`** = compose + migrations. Primary run commands: **`scripts/README.md`**.
 - **Shared code:** `shared/`. **Integration tests:** `testing/` crate.
 - **Multi-agent:** Prefer **git worktrees** + one branch per agent; see **`AGENTS.md`**. Do not let two agents edit **`Cargo.lock`** or **`shared/`** contracts blindly in parallel.

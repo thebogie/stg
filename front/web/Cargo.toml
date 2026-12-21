@@ -24,17 +24,17 @@ frontend = ["csr"]
 
 [dependencies]
 # Framework
-yew = { version = "0.21.0", features = ["csr"] }
-yew-router = "0.18.0"
+yew = { version = "0.23.0", features = ["csr"] }
+yew-router = "0.20.0"
 
 # Web APIs and utilities
-gloo = "0.11.0"
-gloo-net = "0.5"
-gloo-console = "0.3.0"
-gloo-storage = "0.3.0"
-gloo-timers = "0.3"
+gloo = "0.13.0"
+gloo-net = "0.8"
+gloo-console = "0.4.1"
+gloo-storage = "0.4.1"
+gloo-timers = "0.4"
 wasm-bindgen = { version = "0.2", features = ["serde-serialize"] }
-wasm-bindgen-futures = "0.4.50"
+wasm-bindgen-futures = "0.4.80"
 web-sys = { version = "0.3", features = [
     "HtmlElement",
     "HtmlInputElement",
@@ -64,24 +64,24 @@ web-sys = { version = "0.3", features = [
     "Url",
     "ProgressEvent"
 ] }
-js-sys = "0.3.69"
+js-sys = "0.3.107"
 
 # Serialization and data handling
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 serde-wasm-bindgen = "0.6"
-chrono = { version = "0.4.34", features = ["serde", "wasmbind"] }
-chrono-tz = "0.8"
-uuid = { version = "1.7.0", features = ["v4", "serde", "js"] }
+chrono = { version = "0.4.46", features = ["serde", "wasmbind"] }
+chrono-tz = "0.10"
+uuid = { version = "1.29.3", features = ["v4", "serde", "js"] }
 
 # Caching and utilities
-lazy_static = "1.4"
-lru = "0.12"
+lazy_static = "1.5"
+lru = "0.19.2"
 
 # Logging and error handling
 wasm-logger = "0.2"
 log = "0.4"
-console_log = "1.0.0"
+console_log = "1.1.0"
 console_error_panic_hook = "0.1.7"
 
 # Internal dependencies
@@ -91,9 +91,9 @@ shared = { path = "../../shared" }
 anyhow = "1.0"
 
 # New dependencies
-yew-agent = "0.2"
-gloo-utils = "0.2"
-validator = { version = "0.16", features = ["derive"] }
+yew-agent = "0.5"
+gloo-utils = "0.3"
+validator = { version = "0.21", features = ["derive"] }
 
 # Added dependency
 regex = "1"
@@ -101,7 +101,7 @@ urlencoding = "2.1"
 futures = "0.3"
 
 [dev-dependencies]
-wasm-bindgen-test = "0.3.45"
+wasm-bindgen-test = "0.3.80"
 futures = "0.3"
 
 # Server-side dependencies only for non-WASM targets
@@ -112,9 +112,9 @@ futures = "0.3"
 # cannot include these dependencies here. If you need server-side testing,
 # use integration tests in the testing crate instead.
 # [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-# actix-web = "4.4"
-# tokio = { version = "1.36", features = ["rt", "rt-multi-thread", "time", "macros", "sync"] }
-# reqwest = { version = "0.11", features = ["json"] }
+# actix-web = "4.24"
+# tokio = { version = "1.55", features = ["rt", "rt-multi-thread", "time", "macros", "sync"] }
+# reqwest = { version = "0.13", features = ["json"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom = { version = "0.2.12", features = ["js"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }

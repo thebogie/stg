@@ -73,7 +73,7 @@ pub struct Venue {
         max = 128,
         message = "Place ID is required and must be at most 128 characters"
     ))]
-    #[validate(custom = "validate_place_id_optional")]
+    #[validate(custom(function = "validate_place_id_optional"))]
     pub place_id: String,
 
     /// Venue's latitude
@@ -205,7 +205,7 @@ mod tests {
         let result = venue.validate();
         assert!(result.is_err());
         let errors = result.unwrap_err();
-        assert!(errors.field_errors().contains_key("displayName"));
+        assert!(errors.field_errors().contains_key("display_name"));
     }
 
     #[test]
@@ -215,7 +215,7 @@ mod tests {
         let result = venue.validate();
         assert!(result.is_err());
         let errors = result.unwrap_err();
-        assert!(errors.field_errors().contains_key("formattedAddress"));
+        assert!(errors.field_errors().contains_key("formatted_address"));
     }
 
     #[test]
@@ -322,7 +322,7 @@ mod tests {
         let result = venue.validate();
         assert!(result.is_err());
         let errors = result.unwrap_err();
-        assert!(errors.field_errors().contains_key("displayName"));
+        assert!(errors.field_errors().contains_key("display_name"));
     }
 
     #[test]
@@ -335,7 +335,7 @@ mod tests {
         let result = venue.validate();
         assert!(result.is_err());
         let errors = result.unwrap_err();
-        assert!(errors.field_errors().contains_key("formattedAddress"));
+        assert!(errors.field_errors().contains_key("formatted_address"));
     }
 
     #[test]

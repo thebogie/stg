@@ -710,7 +710,12 @@ fn run(
 
     let mut collections: Vec<(String, Vec<u8>)> = Vec::new();
     for i in 0..zip.len() {
-        let name = zip.by_index(i).context("zip entry")?.name().to_string();
+        let name = zip
+            .by_index(i)
+            .context("zip entry")?
+            .name()
+            .context("zip entry name")?
+            .into_owned();
         if !name.ends_with(".data.json.gz") {
             continue;
         }

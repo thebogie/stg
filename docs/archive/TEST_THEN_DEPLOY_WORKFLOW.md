@@ -1,3 +1,5 @@
+> **Archived.** Current production release path: [docs/RELEASE.md](../RELEASE.md).
+
 # Test-then-deploy workflow
 
 Run tests locally, then deploy via GHCR. No local production image build or export in this repo.

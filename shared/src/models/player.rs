@@ -1,17 +1,15 @@
 use crate::error::{Result, SharedError};
 use argon2::{Argon2, PasswordHash, PasswordVerifier};
 use chrono::{DateTime, FixedOffset, Utc};
-use lazy_static::lazy_static;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 use validator::Validate;
 
 #[cfg(feature = "surrealdb")]
 use surrealdb_types::SurrealValue;
 
-lazy_static! {
-    static ref HANDLE_REGEX: Regex = Regex::new(r"^[a-zA-Z0-9_]+$").unwrap();
-}
+static HANDLE_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-zA-Z0-9_]+$").unwrap());
 
 /// Represents a player in the system
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
@@ -31,7 +29,7 @@ pub struct Player {
 
     /// Player's handle/username
     #[validate(length(min = 3, max = 50))]
-    #[validate(regex = "HANDLE_REGEX")]
+    #[validate(regex(path = *HANDLE_REGEX))]
     pub handle: String,
 
     /// Player's email address

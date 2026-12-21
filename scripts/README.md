@@ -11,11 +11,21 @@ Repo layout for ops (Option A):
 
 ---
 
-## Four commands you care about
+## Commands you care about
+
+### 0) Daily local run (full Docker stack)
+
+```bash
+./scripts/start-back.sh          # SurrealDB, Redis, backend, frontend
+# App: http://127.0.0.1:50003
+./scripts/stop-back.sh
+```
+
+Hybrid breakpoints: `./scripts/dev-debug.sh`, then `just backend-watch`, then `./scripts/start-front.sh`.
 
 ### 1) Full test gate on **production-built** images (same as “push-ready”)
 
-Builds backend + frontend Docker images, brings up **full** stack (`deploy/docker-compose.full.yml`), runs unit + full integration + Playwright.
+Builds backend + frontend Docker images, brings up **full** stack (`deploy/docker-compose.yml`), runs unit + full integration + Playwright.
 
 **E2E:** Playwright runs **inside Docker** (`--network host`) against the prod stack on `127.0.0.1:${FRONTEND_PORT}`. The gate provisions per-run users (`E2E_USER_EMAIL`, etc.) and authenticates analytics/crud via API `global-setup` (no UI login in `beforeEach`). Build the unified Playwright image once when `package-lock.json` changes or on a new machine:
 
@@ -83,16 +93,17 @@ Build + unit + same Docker stack prep as integration + **`testing` `api_tests`**
 
 GitHub: **Actions → Build Tauri apps → Run workflow** (~20+ min). Or locally: `./scripts/build-tauri.sh`, `./scripts/build-tauri-android.sh`.
 
-Every push to `main` only runs **Production CI/CD** (backend + web images).
+Every push to `main` runs **Production CI/CD**: the prod-image gate, then backend, frontend, and Playwright worker images. Deploy those images with [docs/RELEASE.md](../docs/RELEASE.md).
 
-### 5) **Production server**: install images built in GitHub Actions
+### 5) **Production**: release the images GitHub Actions built
 
-On the host, from a tree that includes **`deploy/`** (and `config/.env.prod` next to it as laid out in `deploy/README.md`):
+Follow **[docs/RELEASE.md](../docs/RELEASE.md)**. After **Production CI/CD** is green:
 
 ```bash
-./scripts/install-from-ci.sh <tag>   # e.g. latest or the CI short sha
-# runs deploy/deploy_stg.sh — set DEPLOY_ROOT if your deploy folder is not repo-root/deploy
+./scripts/release.sh <sha>
 ```
+
+That waits for the GHCR tags, copies `deploy/` to the server, runs `sudo ./deploy_stg.sh <sha>`, and checks `/health` and `/version`. Use the CI short SHA, not the local gate `BUILD_VERSION`.
 
 ---
 
@@ -101,8 +112,9 @@ On the host, from a tree that includes **`deploy/`** (and `config/.env.prod` nex
 | Script | Purpose |
 |--------|---------|
 | `./ci-local.sh …` | Wrapper for `./scripts/ci.sh` (`build`, `unit`, `smoke`, `integration`, `e2e`, `all`). |
-| `./scripts/start-back.sh` | Full backend stack in Docker (dev default). |
-| `./scripts/start-deps.sh` | Surreal + Redis only (for hybrid dev). |
+| `./scripts/release.sh` | Laptop production release: wait for GHCR, rsync `deploy/`, deploy, verify (`docs/RELEASE.md`). |
+| `./scripts/start-back.sh` | Full stack in Docker (dev default): DB, API, and UI. |
+| `./scripts/start-deps.sh` | Surreal + Redis (+ Ollama) for hybrid dev. |
 | `./scripts/stop-back.sh` | Stop compose stack. |
 | `./scripts/load-env.sh` | Sourced by other scripts; loads `config/.env.*`, normalizes `VOLUME_PATH`. |
 | `./scripts/apply-surreal-schema-minimal.sh` | Minimal Surreal schema (tests). |
@@ -115,7 +127,7 @@ On the host, from a tree that includes **`deploy/`** (and `config/.env.prod` nex
 | `./scripts/test-surrealdb-auth.sh` | Debug which root password a running Surreal accepts. |
 | `./scripts/smoke-test-player-auth.sh` | Quick HTTP smoke vs `BASE_URL` (see `testing/INTEGRATION_TEST_GUIDE.md`). |
 | `./scripts/backend-watch.sh` | `cargo watch` for backend (also: `just backend-watch`). |
-| `./scripts/start-front.sh` / `start-tauri.sh` | Frontend dev servers. |
+| `./scripts/start-front.sh` / `start-tauri.sh` | Hybrid Trunk / Tauri frontends. |
 | `./scripts/build-tauri.sh` | Desktop installer (`.deb`; output `_build/target/release/bundle/`). |
 | `./scripts/build-tauri-android.sh` | Android APK for sideload (prod API default). |
 | `./scripts/import-bgg-catalog.sh`, `arango-to-surreal-import.sh` | Data tooling. |

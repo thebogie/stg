@@ -31,6 +31,9 @@ export FRONTEND_PORT="${FRONTEND_PORT:-50003}"
 export SURREALDB_PORT="${SURREALDB_PORT:-50001}"
 export REDIS_PORT="${REDIS_PORT:-6379}"
 export VOLUME_PATH="${VOLUME_PATH:-$VOLUME_PATH_DEFAULT}"
+export BACKEND_IMAGE="${BACKEND_IMAGE:-stg-backend:local}"
+export FRONTEND_IMAGE="${FRONTEND_IMAGE:-stg-frontend:local}"
+export PLAYWRIGHT_WORKER_IMAGE="${PLAYWRIGHT_WORKER_IMAGE:-stg-playwright:local}"
 set -a
 # shellcheck source=/dev/null
 source "$ENV_FILE"
@@ -42,6 +45,9 @@ export FRONTEND_PORT="${FRONTEND_PORT:-50003}"
 export SURREALDB_PORT="${SURREALDB_PORT:-50001}"
 export REDIS_PORT="${REDIS_PORT:-6379}"
 export VOLUME_PATH="${VOLUME_PATH:-$VOLUME_PATH_DEFAULT}"
+export BACKEND_IMAGE="${BACKEND_IMAGE:-stg-backend:local}"
+export FRONTEND_IMAGE="${FRONTEND_IMAGE:-stg-frontend:local}"
+export PLAYWRIGHT_WORKER_IMAGE="${PLAYWRIGHT_WORKER_IMAGE:-stg-playwright:local}"
 # Relative VOLUME_PATH (e.g. ./docker-data) must be repo-root–absolute: Compose files live under
 # deploy/, and Docker often resolves bind-mount sources relative to that directory, so wipes under
 # $ROOT and Surreal's actual data dir could diverge. Stale RocksDB + new SURREAL_PASSWORD → import

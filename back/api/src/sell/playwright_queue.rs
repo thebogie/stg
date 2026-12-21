@@ -133,7 +133,7 @@ pub async fn enqueue_bgg_job(
         .set_ex(job_key(&job_id), job_json, job_ttl)
         .set_ex(status_key(&job_id), status_json, status_ttl)
         .lpush(QUEUE_KEY, &job_id)
-        .query_async::<_, ()>(&mut conn)
+        .query_async::<()>(&mut conn)
         .await
         .map_err(|e| format!("failed to enqueue Playwright job: {e}"))?;
 
@@ -180,7 +180,7 @@ pub async fn enqueue_smoke_job(
         .set_ex(job_key(&job_id), job_json, job_ttl)
         .set_ex(status_key(&job_id), status_json, status_ttl)
         .lpush(QUEUE_KEY, &job_id)
-        .query_async::<_, ()>(&mut conn)
+        .query_async::<()>(&mut conn)
         .await
         .map_err(|e| format!("failed to enqueue smoke job: {e}"))?;
 

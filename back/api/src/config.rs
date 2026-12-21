@@ -1,4 +1,4 @@
-use dotenv::dotenv;
+use dotenvy::dotenv;
 use log::{info, warn};
 use serde::Deserialize;
 use std::env;
@@ -153,7 +153,7 @@ impl Config {
         if let Ok(env_file_path) = std::env::var("ENV_FILE_PATH") {
             if !env_file_path.is_empty() {
                 info!("Loading environment from ENV_FILE_PATH: {}", env_file_path);
-                dotenv::from_filename(&env_file_path).ok();
+                dotenvy::from_filename(&env_file_path).ok();
                 // Do not attempt to load any other .env file
             } else {
                 // Try to load the base .env file (optional)
@@ -165,7 +165,7 @@ impl Config {
                     .unwrap_or(Environment::Development);
                 let env_file = format!(".env.{:?}", environment_hint).to_lowercase();
                 if env_file != ".env.development" {
-                    let _ = dotenv::from_filename(&env_file);
+                    let _ = dotenvy::from_filename(&env_file);
                 }
             }
         } else {
@@ -178,7 +178,7 @@ impl Config {
                 .unwrap_or(Environment::Development);
             let env_file = format!(".env.{:?}", environment_hint).to_lowercase();
             if env_file != ".env.development" {
-                let _ = dotenv::from_filename(&env_file);
+                let _ = dotenvy::from_filename(&env_file);
             }
         }
 

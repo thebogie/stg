@@ -8,12 +8,12 @@ license = { workspace = true }
 
 [dependencies]
 # Async runtime
-tokio = { version = "1.36", features = ["full"] }
+tokio = { version = "1.55", features = ["full"] }
 futures = "0.3"
 
 # Database clients
-surrealdb = { version = "3", features = ["protocol-ws"] }
-redis = { version = "0.24.0", features = ["tokio-comp", "connection-manager"] }
+surrealdb = { version = "4.1", features = ["protocol-ws"] }
+redis = { version = "1.8", features = ["tokio-comp", "connection-manager"] }
 
 # Serialization
 serde = { workspace = true }
@@ -29,18 +29,18 @@ validator = { workspace = true }
 
 # Logging
 log = { workspace = true }
-env_logger = "0.10"
+env_logger = "0.11"
 
 # Web framework for testing
-actix-web = "4.4"
-actix-rt = "2.9"
+actix-web = "4.24"
+actix-rt = "2.16"
 
 # HTTP client for API tests
-reqwest = { version = "0.11", features = ["json"] }
+reqwest = { version = "0.13", features = ["json", "query"] }
 urlencoding = "2"
 
 # Base64 encoding for HTTP auth
-base64 = "0.21"
+base64 = { workspace = true }
 
 # Internal dependencies
 shared = { path = "../shared" }
@@ -51,7 +51,6 @@ rstest = { workspace = true }
 pretty_assertions = { workspace = true }
 test-log = { workspace = true }
 # Serialize integration tests so only one opens Surreal WS / hits the stack mutex at a time (avoids freezes).
-serial_test = "3"
-tempfile = "3"
-image = "0.25"
-
+serial_test = "4"
+tempfile = "3.27"
+image = "0.25.10"

@@ -72,7 +72,7 @@ impl ServiceHealthStatus {
 async fn check_database(db: &Db) -> ServiceHealthStatus {
     let start = std::time::Instant::now();
 
-    match timeout(Duration::from_secs(5), db.query("SELECT 1")).await {
+    match timeout(Duration::from_secs(5), db.query("RETURN 1")).await {
         Ok(Ok(_)) => {
             let elapsed = start.elapsed().as_millis() as u64;
             ServiceHealthStatus::healthy().with_response_time(elapsed)
@@ -87,8 +87,8 @@ async fn check_redis(redis_client: &redis::Client) -> ServiceHealthStatus {
     let start = std::time::Instant::now();
 
     match timeout(Duration::from_secs(5), async {
-        let mut conn = redis_client.get_async_connection().await?;
-        redis::cmd("PING").query_async::<_, String>(&mut conn).await
+        let mut conn = redis_client.get_multiplexed_async_connection().await?;
+        redis::cmd("PING").query_async::<String>(&mut conn).await
     })
     .await
     {

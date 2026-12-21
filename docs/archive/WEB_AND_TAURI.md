@@ -1,3 +1,5 @@
+> **Archived.** Current production release path: [docs/RELEASE.md](../RELEASE.md).
+
 # Web frontend and Tauri on production (same backend)
 
 Yes — you can run a **web-based frontend** (browser) and **Tauri** (desktop or mobile) at the same time, both talking to the same production backend.

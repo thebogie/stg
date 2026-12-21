@@ -50,7 +50,7 @@
 #
 # For line coverage reports (optional, separate from this gate): just coverage  (see docs/testing/COVERAGE_GUIDE.md)
 #
-# After green: commit & push → CI/GHCR → on server: ./deploy_stg.sh <tag> from deploy/ (see deploy/_instructions.txt).
+# After green: commit & push → CI/GHCR SHA tags → follow docs/RELEASE.md (deploy the short git SHA, not BUILD_VERSION).
 
 set -euo pipefail
 
@@ -58,7 +58,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT"
 
-# Use deploy/ as project dir so ./Caddyfile.frontend in docker-compose.full.yml resolves next to that file
+# Use deploy/ as project dir so ./Caddyfile.frontend in docker-compose.yml resolves next to that file
 # (not under repo root, where the Caddyfile does not exist).
 stg_compose() {
   docker compose -p stg --project-directory "$ROOT/deploy" "$@"
@@ -129,7 +129,7 @@ ensure_playwright_image() {
 source "$SCRIPT_DIR/load-env.sh" prod
 
 export COMPOSE_PROJECT_NAME=stg
-COMPOSE_FILE="$ROOT/deploy/docker-compose.full.yml"
+COMPOSE_FILE="$ROOT/deploy/docker-compose.yml"
 ENV_FILE="$ROOT/config/.env.prod"
 
 # Shorthand: keep DB volumes + skip redundant bgg_catalog import when already populated
@@ -139,23 +139,12 @@ if [ "${FULL_PROD_TEST_ITERATE:-0}" = "1" ]; then
 fi
 
 # --- Phase 0: Clean project stack (containers + named volumes) ---
-DEV_COMPOSE_FILE="$ROOT/deploy/docker-compose.yml"
-DEV_ENV_FILE="$ROOT/config/.env.dev"
-if [ -f "$DEV_COMPOSE_FILE" ] && [ -f "$DEV_ENV_FILE" ]; then
-  echo "==> [0/7] Stopping dev dependency stack (shares container names with prod gate)"
-  for compose_proj in stg deploy; do
-    docker compose -p "$compose_proj" --project-directory "$ROOT/deploy" \
-      -f "$DEV_COMPOSE_FILE" --env-file "$DEV_ENV_FILE" down || true
-  done
-fi
 if [ "${FULL_PROD_TEST_KEEP_VOLUMES:-0}" = "1" ]; then
   echo "==> [0/7] Stopping project docker stack (keeping named volumes — FULL_PROD_TEST_KEEP_VOLUMES=1)"
 else
   echo "==> [0/7] Stopping and cleaning project docker stack (containers + named volumes)"
 fi
 if [ -f "$COMPOSE_FILE" ] && [ -f "$ENV_FILE" ]; then
-  # docker-compose.full.yml requires BACKEND_IMAGE / FRONTEND_IMAGE even for `down`.
-  # Provide placeholders so `down -v` actually executes and wipes stale SurrealDB credentials.
   export BACKEND_IMAGE="${BACKEND_IMAGE:-stg-backend:local}"
   export FRONTEND_IMAGE="${FRONTEND_IMAGE:-stg-frontend:local}"
   export PLAYWRIGHT_WORKER_IMAGE="${PLAYWRIGHT_WORKER_IMAGE:-stg-playwright:local}"
@@ -634,7 +623,7 @@ if [ "$OVERALL" = "pass" ]; then
     echo "  - Schema:       minimal surql + Surreal functions applied"
     echo "  - bgg_catalog:  ${BGG_GATE_STATUS:-unknown}"
     echo ""
-    echo "Next: push main → CI tags GHCR → ./deploy_stg.sh $BUILD_VERSION (see deploy/_instructions.txt)"
+    echo "Next: push main → CI tags GHCR with the short git SHA → follow docs/RELEASE.md (do not deploy BUILD_VERSION=$BUILD_VERSION)"
   } | tee "$DEPLOY_GATE_TXT"
 fi
 
@@ -649,5 +638,5 @@ echo ""
 echo "==> Production deploy gate: PASS (unit + integration + E2E)"
 echo "==> Proof written to $DEPLOY_GATE_TXT"
 echo "==> Images stg-backend:$BUILD_VERSION and stg-frontend:$BUILD_VERSION built; full stack + all three test tiers passed."
-echo "==> Commit and push to main → GHCR builds and labels backend (and CI produces frontend artifact)."
-echo "==> On production (from deploy/ on server): ./deploy_stg.sh $BUILD_VERSION  (or ./deploy_stg.sh latest after CI)."
+echo "==> Commit and push to main → GHCR tags backend, frontend, and playwright-worker with the short git SHA."
+echo "==> Deploy that SHA (not BUILD_VERSION=$BUILD_VERSION). See docs/RELEASE.md."

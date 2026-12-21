@@ -1,12 +1,20 @@
 # How to run tests
 
-## Recommended: full CI locally
+## Production release gate
+
+```bash
+./scripts/test-prod-gate.sh
+```
+
+Builds production images, starts the full stack, and runs unit tests, full integration tests, and Playwright E2E. **Production CI/CD** runs this same gate before publishing images. Local runs are an optional rehearsal. See [scripts/README.md](../../scripts/README.md) and [RELEASE.md](../RELEASE.md).
+
+## Shorter local CI loop
 
 ```bash
 ./ci-local.sh all
 ```
 
-Runs, in order: build → unit tests → start stack (SurrealDB, Redis, backend) → integration tests → E2E smoke → tear down. Uses `config/.env.prod` and `deploy/docker-compose.yml`. This is the same flow used for pre-push and can be mirrored in CI.
+Runs, in order: build → unit tests → start stack (SurrealDB, Redis, backend) → integration tests → backend health check → tear down. Uses `config/.env.prod` and `deploy/docker-compose.yml`. This is useful while developing. It does not replace the prod gate.
 
 **Other entrypoints** (see `scripts/README.md`):
 
@@ -53,7 +61,7 @@ Contest thumbnail coverage: `cargo test -p backend --lib contest::image` (unit) 
 
 ## Frontend E2E (Playwright)
 
-Playwright E2E tests are run by `./ci-local.sh e2e` as a smoke step. To run the full Playwright suite manually:
+`./ci-local.sh e2e` checks backend health. The full Playwright suite runs in `./scripts/test-prod-gate.sh`. To run Playwright manually:
 
 ```bash
 npx playwright test
@@ -61,7 +69,7 @@ npx playwright test
 
 Contest image API E2E: `npx playwright test testing/e2e/contest_image.spec.ts` (needs `E2E_USER_EMAIL` / `E2E_USER_PASSWORD` from global setup).
 
-You may need to start the stack first (`./scripts/start-back.sh`, `./scripts/start-front.sh`) or use Playwright config that starts services. Check `playwright.config.ts` and the Justfile for any `test-frontend-e2e` / image-build steps; some of those scripts may not exist in this repo—use `./ci-local.sh all` for a single command that runs everything that is wired up.
+Start the stack first with `./scripts/start-back.sh` (Docker UI at `FRONTEND_PORT`). For the production-image suite, use `./scripts/test-prod-gate.sh`.
 
 ## Prerequisites
 
@@ -73,7 +81,8 @@ You may need to start the stack first (`./scripts/start-back.sh`, `./scripts/sta
 
 | Goal              | Command |
 |-------------------|--------|
-| Run everything    | `./ci-local.sh all` |
+| Release gate      | `./scripts/test-prod-gate.sh` |
+| Shorter local CI  | `./ci-local.sh all` |
 | Unit only         | `./ci-local.sh unit` or `just test-backend` |
 | Integration       | Start stack, then `./ci-local.sh integration` or `cargo test -p testing` |
 | E2E smoke         | `./ci-local.sh e2e` |

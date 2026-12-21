@@ -1,10 +1,12 @@
 # Production Caddyfile for the STG web frontend container.
 # Serves static files from /usr/share/caddy and proxies /api/* to the backend.
-# Used by deploy/docker-compose.full.yml (mount over the image's default Caddyfile).
+# Used by deploy/docker-compose.yml (mount over the image's default Caddyfile).
 #
 # Intended to sit behind Traefik (or another reverse proxy) that terminates SSL.
 # Traefik forwards HTTP to this container; we pass X-Forwarded-* through to the
-# backend so it sees the original scheme (https) and client IP.
+# backend so it sees the original scheme (https) and client IP. Caddy already
+# forwards the incoming Host header; do not overwrite it with {request.header.Host}
+# (that placeholder is empty, and actix-http 3.22+ rejects an empty Host).
 
 {
     auto_https off
@@ -18,21 +20,18 @@
             reverse_proxy backend:50002 {
                 header_up X-Forwarded-Proto {request.header.X-Forwarded-Proto}
                 header_up X-Forwarded-For {request.header.X-Forwarded-For}
-                header_up Host {request.header.Host}
             }
         }
         handle /health {
             reverse_proxy backend:50002 {
                 header_up X-Forwarded-Proto {request.header.X-Forwarded-Proto}
                 header_up X-Forwarded-For {request.header.X-Forwarded-For}
-                header_up Host {request.header.Host}
             }
         }
         handle /version {
             reverse_proxy backend:50002 {
                 header_up X-Forwarded-Proto {request.header.X-Forwarded-Proto}
                 header_up X-Forwarded-For {request.header.X-Forwarded-For}
-                header_up Host {request.header.Host}
             }
         }
 

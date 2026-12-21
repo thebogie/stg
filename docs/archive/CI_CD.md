@@ -1,3 +1,5 @@
+> **Archived.** Current production release path: [docs/RELEASE.md](../RELEASE.md).
+
 # CI/CD
 
 Single pipeline, same stack everywhere (SurrealDB + Redis, backend). No testcontainers; tests run against the same Docker stack used for local dev and production.

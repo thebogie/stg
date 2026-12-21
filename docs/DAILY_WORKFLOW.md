@@ -1,8 +1,8 @@
 # Daily development workflow
 
-**Start here** for day-to-day local dev. One-time env setup and troubleshooting: [setup/DEVELOPMENT_SETUP.md](setup/DEVELOPMENT_SETUP.md). Script index: [WORKFLOW.txt](WORKFLOW.txt), [scripts/README.md](../scripts/README.md).
+**Start here** for day-to-day local dev. One-time env setup and troubleshooting: [setup/DEVELOPMENT_SETUP.md](setup/DEVELOPMENT_SETUP.md). Script index: [WORKFLOW.txt](WORKFLOW.txt), [scripts/README.md](../scripts/README.md). Production release: [RELEASE.md](RELEASE.md).
 
-Typical flow: code locally → `./ci-local.sh all` → push to `main` → production pulls from GHCR ([GHCR_SETUP.md](GHCR_SETUP.md)).
+Typical flow: code locally → push to `main` → CI gate + GHCR → `./scripts/release.sh <sha>` ([RELEASE.md](RELEASE.md)).
 
 ---
 
@@ -29,15 +29,11 @@ Dev scripts read them via **`SURREAL_SEED_DIR`**. Use **`SURREAL_SEED_FORCE=1`**
 
 ### First run or refresh from prod
 
-**Full stack (backend in Docker):**
+**Full stack (default):**
 
 ```bash
-# Terminal 1
 SURREAL_SEED_DIR=/home/thebogie/work/stg-data/prod-db SURREAL_SEED_FORCE=1 ./scripts/start-back.sh
-
-# Terminal 2
-./scripts/start-front.sh          # browser
-# or: ./scripts/start-tauri.sh    # desktop
+# App: http://127.0.0.1:50003
 ```
 
 **Hybrid (breakpoints / fast backend iteration):**
@@ -63,7 +59,6 @@ Hybrid also applies `tools/arango-to-surreal/surreal-functions.surql` after impo
 ```bash
 # Full stack
 ./scripts/start-back.sh              # or --no-build for faster restart
-./scripts/start-front.sh
 
 # Hybrid
 ./scripts/start-deps.sh
@@ -79,15 +74,15 @@ Stop full stack: `./scripts/stop-back.sh`.
 
 Empty or existing `data/dev` — no seed import.
 
-| Mode | Terminal 1 | Terminal 2 | Terminal 3 |
-|------|------------|------------|------------|
-| **Full Docker** | `./scripts/start-back.sh` | `./scripts/start-front.sh` | — |
-| **Hybrid** | `./scripts/start-deps.sh` | `just backend-watch` | `./scripts/start-front.sh` |
+| Mode | Command |
+|------|---------|
+| **Full Docker** | `./scripts/start-back.sh` |
+| **Hybrid** | `./scripts/start-deps.sh`, then `just backend-watch`, then `./scripts/start-front.sh` |
 
 **Switch full stack → hybrid** (keep DB, no re-import):
 
 ```bash
-docker stop stg-backend
+./scripts/start-deps.sh          # stops Docker backend/frontend, keeps Surreal/Redis
 just backend-watch
 ./scripts/start-front.sh
 ```
@@ -100,6 +95,7 @@ Legacy paths still work: Arango zip at `~/work/_backups/smacktalk.zip` or Surrea
 
 ```bash
 curl -s http://127.0.0.1:50002/health
+curl -s http://127.0.0.1:50003/health
 # Surrealist: http://127.0.0.1:50001  ns/db: stg_rd / stg_rd
 ./scripts/verify-contest-scores.sh   # optional, after prod seed
 ```
@@ -131,20 +127,19 @@ LogQL examples and incident runbook: [observability/LOGGING.md](observability/LO
 
 ## Run tests before pushing
 
+Optional local rehearsal of the same gate CI runs:
+
 ```bash
-./ci-local.sh all
+./scripts/test-prod-gate.sh
 ```
 
-Build, unit, integration (stack up), E2E smoke. Uses `config/.env.prod` and `deploy/docker-compose.yml`. Integration tests can seed from the same prod snapshot via `PROD_DB_SNAPSHOT_DIR` (see `scripts/ci.sh`).
+`./ci-local.sh all` is a shorter local loop (build, unit, integration, backend health). See [RELEASE.md](RELEASE.md).
 
 ---
 
 ## Deploy to production
 
-1. Push to `main` — GitHub Actions builds and pushes the backend image to GHCR.
-2. On the server: pull and start. See **[GHCR_SETUP.md](GHCR_SETUP.md)**.
-
-No local tarball deploy path; flow is **push → GHCR → pull on production**.
+Follow **[RELEASE.md](RELEASE.md)**: push `main` → CI gate publishes SHA-tagged images → `./scripts/release.sh <sha>`.
 
 ---
 
@@ -153,8 +148,8 @@ No local tarball deploy path; flow is **push → GHCR → pull on production**.
 | Goal | Command |
 |------|---------|
 | Prod data, full stack | `SURREAL_SEED_FORCE=1 ./scripts/start-back.sh` (+ `SURREAL_SEED_DIR` if not in `.env.dev`) |
-| Prod data, hybrid | `SURREAL_SEED_FORCE=1 ./scripts/start-deps.sh` + `just backend-watch` |
-| Normal dev | `start-back.sh` or `start-deps.sh` + front (no `FORCE`) |
+| Prod data, hybrid | `SURREAL_SEED_FORCE=1 ./scripts/start-deps.sh` + `just backend-watch` + `start-front.sh` |
+| Normal dev | `start-back.sh` (full Docker) or hybrid deps + watch + front |
 | Grafana logs | `./scripts/start-observability.sh` → http://localhost:50004 |
-| Test | `./ci-local.sh all` |
-| Deploy | Push `main`; server pull from GHCR |
+| Test (release) | `./scripts/test-prod-gate.sh` |
+| Deploy | `./scripts/release.sh <sha>` ([RELEASE.md](RELEASE.md)) |

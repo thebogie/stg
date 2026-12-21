@@ -1,3 +1,5 @@
+> **Archived.** Current production release path: [docs/RELEASE.md](../RELEASE.md).
+
 # Frontend with External Traefik
 
 ## Overview

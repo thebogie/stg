@@ -1,7 +1,14 @@
-# Single stack: SurrealDB + Redis + backend (production-like).
-# Frontend runs standalone via scripts/start-front.sh (Yew/Tauri).
-# Usage: docker compose -f deploy/docker-compose.yml --env-file config/.env.prod up -d
-# Requires: config/.env.prod (create from config/env.prod.template via config/setup-env.sh prod)
+# STG product stack: SurrealDB + Redis + Ollama + backend + Playwright worker + web frontend.
+# Canonical compose file for local runs, CI, the prod gate, and production.
+#
+# Local (from repo root; scripts set project directory to deploy/):
+#   ./scripts/start-back.sh
+#   docker compose --project-directory deploy -f deploy/docker-compose.yml --env-file config/.env.dev up -d
+#
+# Production (from deploy/ on the server):
+#   deploy_stg.sh sets BACKEND_IMAGE / FRONTEND_IMAGE / PLAYWRIGHT_WORKER_IMAGE, then compose up.
+#
+# Hybrid debug starts only surrealdb, redis, and ollama from this same file.
 
 x-logging: &default-logging
   driver: json-file
@@ -26,20 +33,19 @@ services:
     container_name: stg-surrealdb
     image: surrealdb/surrealdb:v3
     user: "0:0"
-    restart: always  # Recommended for Ubuntu Server
+    restart: always
     ports:
       - "${SURREALDB_PORT:-50001}:8000"
-    command: 
+    command:
       - "start"
       - "--user"
       - "${SURREAL_USER:-root}"
       - "--pass"
       - "${SURREAL_PASSWORD:-root}"
       - "--bind"
-      - "0.0.0.0:8000"  # Force listening on all interfaces inside the container
+      - "0.0.0.0:8000"
       - "rocksdb:/data/surrealdb"
     volumes:
-      # VOLUME_PATH must be set (scripts + config/.env.*). Relative paths resolve from repo root (--project-directory).
       - ${VOLUME_PATH}/surrealdb_data:/data
     networks:
       stg:
@@ -68,9 +74,9 @@ services:
     container_name: stg-ollama
     image: ollama/ollama:latest
     restart: unless-stopped
-    # Expose to host so a host-run backend (dev-debug flow) can talk to it.
+    # Bind on localhost so a host-run backend can reach it without publishing Ollama on the LAN.
     ports:
-      - "${OLLAMA_PORT:-11434}:11434"
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
     volumes:
       - ${VOLUME_PATH}/ollama:/root/.ollama
     networks:
@@ -87,17 +93,13 @@ services:
         RUST_LOG: "info"
         GIT_COMMIT: "${GIT_COMMIT:-unknown}"
         BUILD_DATE: "${BUILD_DATE:-unknown}"
-    # Use BACKEND_IMAGE when running pre-built prod image (e.g. stg-backend:20250312-abc1234 or ghcr.io/owner/stg/backend:latest)
     image: ${BACKEND_IMAGE:-stg-backend:local}
     restart: always
     ports:
       - "${BACKEND_PORT:-50002}:${BACKEND_PORT:-50002}"
-    # SURREAL_URL and REDIS_URL are set by docker-entrypoint.sh from gateway IP (avoids DNS issues)
-    # IMAGE_TAG is shown in /api/version and footer (build version)
     environment:
       - IMAGE_TAG=${IMAGE_TAG:-}
       - LLM_BASE_URL=${LLM_BASE_URL:-http://ollama:11434}
-      # Prefer in-network service DNS inside Docker (more reliable than host-gateway IP on Linux).
       - SURREAL_URL=ws://surrealdb:8000
       - REDIS_URL=redis://redis:6379/
       - SURREALDB_PORT=${SURREALDB_PORT:-50001}
@@ -163,6 +165,28 @@ services:
       - ${VOLUME_PATH}/playwright_jobs:/jobs
     depends_on:
       redis:
+        condition: service_healthy
+    networks:
+      - stg
+    logging: *default-logging
+
+  frontend:
+    container_name: stg-frontend
+    build:
+      context: ..
+      dockerfile: ./front/web/Dockerfile.frontend.caddy
+      args:
+        GIT_COMMIT: "${GIT_COMMIT:-unknown}"
+        BUILD_DATE: "${BUILD_DATE:-unknown}"
+        BUILD_VERSION: "${IMAGE_TAG:-local}"
+        SOURCE_HASH: "${GIT_COMMIT:-unknown}"
+    image: ${FRONTEND_IMAGE:-stg-frontend:local}
+    ports:
+      - "${FRONTEND_PORT:-50003}:50003"
+    volumes:
+      - ./Caddyfile.frontend:/etc/caddy/Caddyfile:ro
+    depends_on:
+      backend:
         condition: service_healthy
     networks:
       - stg

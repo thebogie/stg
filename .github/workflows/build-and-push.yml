@@ -1,16 +1,18 @@
-# Production CI/CD: backend + web frontend images (fast path on every push to main).
+# Production CI/CD: prod-image gate, then backend + web frontend images on main.
 # Tauri desktop/Android builds are in .github/workflows/build-tauri.yml (manual only).
 #
+# - Gate: ./scripts/test-prod-gate.sh (unit + integration + Playwright)
 # - Backend: ghcr.io/OWNER/REPO/backend:<tag> → deploy/deploy_stg.sh
 # - Frontend: ghcr.io/OWNER/REPO/frontend:<tag>
 # - Playwright: ghcr.io/OWNER/REPO/playwright-worker:<tag> (unified worker + E2E image; worker CMD in prod)
-# See docs/GHCR_SETUP.md and deploy/WEB_AND_TAURI.md.
+# See docs/RELEASE.md.
 
 name: Production CI/CD
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
     inputs:
       deploy_frontend_to_pages:
@@ -30,9 +32,38 @@ env:
   IMAGE_NAME: backend
 
 jobs:
+  prod-gate:
+    name: Production image gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Create CI prod env
+        run: cp config/env.prod.template config/.env.prod
+
+      - name: Run production image gate
+        env:
+          FULL_PROD_TEST_SKIP_BGG_IMPORT: "1"
+          FULL_PROD_TEST_SKIP_CLEAN: "1"
+        run: ./scripts/test-prod-gate.sh
+
+      - name: Upload gate logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prod-gate-logs
+          path: _build/
+          if-no-files-found: ignore
+
   build-backend:
     name: Build and push backend
     runs-on: ubuntu-latest
+    needs: prod-gate
+    if: github.event_name != 'pull_request'
     steps:
       - uses: actions/checkout@v4
 
@@ -87,6 +118,8 @@ jobs:
   build-playwright-worker:
     name: Build and push Playwright worker
     runs-on: ubuntu-latest
+    needs: prod-gate
+    if: github.event_name != 'pull_request'
     steps:
       - uses: actions/checkout@v4
 
@@ -142,6 +175,8 @@ jobs:
   build-frontend:
     name: Build web frontend
     runs-on: ubuntu-latest
+    needs: prod-gate
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_frontend_to_pages == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -178,7 +213,8 @@ jobs:
   build-frontend-image:
     name: Build and push frontend image
     runs-on: ubuntu-latest
-    needs: build-backend
+    needs: prod-gate
+    if: github.event_name != 'pull_request'
     steps:
       - uses: actions/checkout@v4
 
@@ -232,7 +268,7 @@ jobs:
     name: Deploy frontend to GitHub Pages
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_frontend_to_pages == 'true'
-    needs: build-frontend
+    needs: [prod-gate, build-frontend]
     permissions:
       pages: write
       id-token: write

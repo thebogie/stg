@@ -20,7 +20,7 @@ impl SessionStore for RedisSessionStore {
     async fn set_session(&self, session_id: &str, email: &str) -> Result<(), String> {
         let mut conn = self
             .client
-            .get_async_connection()
+            .get_multiplexed_async_connection()
             .await
             .map_err(|e| e.to_string())?;
         redis::cmd("SETEX")
@@ -35,7 +35,7 @@ impl SessionStore for RedisSessionStore {
     async fn get_session(&self, session_id: &str) -> Result<Option<String>, String> {
         let mut conn = self
             .client
-            .get_async_connection()
+            .get_multiplexed_async_connection()
             .await
             .map_err(|e| e.to_string())?;
         let result: Result<Option<String>, redis::RedisError> = redis::cmd("GET")
@@ -53,7 +53,7 @@ impl SessionStore for RedisSessionStore {
     async fn delete_session(&self, session_id: &str) -> Result<(), String> {
         let mut conn = self
             .client
-            .get_async_connection()
+            .get_multiplexed_async_connection()
             .await
             .map_err(|e| e.to_string())?;
         redis::cmd("DEL")

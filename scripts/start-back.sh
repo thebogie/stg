@@ -1,8 +1,10 @@
 #!/bin/bash
-# Start Docker backend (SurrealDB + Redis + backend). Run in terminal 1.
+# Start the full Docker stack (SurrealDB + Redis + backend + frontend).
 # Usage: ./scripts/start-back.sh [dev|prod] [--no-build]
 #        ./scripts/start-back.sh --no-build    # start only, no image rebuild (uses dev)
 # Default: dev. Use --no-build to start existing images without rebuilding.
+# Open http://127.0.0.1:${FRONTEND_PORT} after this script finishes.
+# Hybrid debug (backend on host): ./scripts/start-deps.sh, just backend-watch, ./scripts/start-front.sh
 #
 # Data import (dev only): SurrealDB is reset when backup zip exists; smacktalk.surql is removed,
 # regenerated from the zip, then imported. Never use a cached .surql. Never runs in production.
@@ -24,7 +26,8 @@ COMPOSE_FILE="$ROOT/deploy/docker-compose.yml"
 ENV_FILE="$ROOT/config/.env.${RUST_ENV}"
 
 # VOLUME_PATH is absolute after load-env.sh (defaults: data/dev, data/prod).
-mkdir -p "$VOLUME_PATH/surrealdb_data" "$VOLUME_PATH/redis_data" "$VOLUME_PATH/backend_data"
+mkdir -p "$VOLUME_PATH/surrealdb_data" "$VOLUME_PATH/redis_data" "$VOLUME_PATH/backend_data" \
+  "$VOLUME_PATH/playwright_jobs" "$VOLUME_PATH/ollama"
 chmod 777 "$VOLUME_PATH/surrealdb_data" 2>/dev/null || true
 
 stg_compose() {
@@ -112,10 +115,10 @@ if [ "$RUST_ENV" = "dev" ] || [ "$RUST_ENV" = "development" ]; then
 fi
 
 if [ -n "$NO_BUILD" ]; then
-  echo "==> Starting backend stack (no build)..."
+  echo "==> Starting full stack (no build)..."
   stg_compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d
 else
-  echo "==> Starting backend stack (SurrealDB, Redis, backend)..."
+  echo "==> Starting full stack (SurrealDB, Redis, backend, frontend)..."
   stg_compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --build
 fi
 
@@ -174,5 +177,20 @@ wait_surrealdb() {
   fi
 fi
 
-echo "==> Backend: http://127.0.0.1:${BACKEND_PORT} (SurrealDB: ${SURREALDB_PORT}, Redis: ${REDIS_PORT})"
-echo "==> Run ./scripts/start-front.sh in another terminal for the frontend."
+echo "==> Waiting for frontend /health on 127.0.0.1:${FRONTEND_PORT}..."
+frontend_ready=0
+for i in $(seq 1 90); do
+  if curl -sf --connect-timeout 2 "http://127.0.0.1:${FRONTEND_PORT}/health" >/dev/null 2>&1; then
+    frontend_ready=1
+    break
+  fi
+  sleep 2
+done
+if [ "$frontend_ready" != "1" ]; then
+  echo "Warning: frontend not healthy yet. Check: docker logs stg-frontend" >&2
+fi
+
+echo "==> App:      http://127.0.0.1:${FRONTEND_PORT}"
+echo "==> Backend:  http://127.0.0.1:${BACKEND_PORT} (SurrealDB: ${SURREALDB_PORT}, Redis: ${REDIS_PORT})"
+echo "==> Hybrid debug: ./scripts/start-deps.sh && just backend-watch && ./scripts/start-front.sh"
+echo "==> Stop:     ./scripts/stop-back.sh"

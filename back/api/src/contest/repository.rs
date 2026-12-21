@@ -245,11 +245,8 @@ impl ContestRepositoryImpl {
             "Generated guest password for {} (not emailed)",
             outcome.email
         );
-        let salt_string = argon2::password_hash::SaltString::generate(
-            &mut argon2::password_hash::rand_core::OsRng,
-        );
         let hashed_password = Argon2::default()
-            .hash_password(default_password.as_bytes(), &salt_string)
+            .hash_password(default_password.as_bytes())
             .map_err(|e| format!("Failed to hash password: {}", e))?
             .to_string();
 

@@ -84,7 +84,7 @@ Commit the **`gen/android`** scaffold (not `build/` or `.gradle/`) so GitHub Act
 
 - **tauri.conf.json**: `bundle.targets` is `["deb"]` by default (avoids flaky AppImage downloads in CI).
 - **API URL**: `get_app_config` in Rust — debug default `http://127.0.0.1:50002`, release default `https://smacktalkgaming.com`; override with **`STG_API_URL`**.
-- See also: [`deploy/WEB_AND_TAURI.md`](../../deploy/WEB_AND_TAURI.md), [`deploy/env.tauri.prod.template`](../../deploy/env.tauri.prod.template).
+- See also: [`docs/TAURI_BROWSER_PATTERN.md`](../../docs/TAURI_BROWSER_PATTERN.md), [`deploy/env.tauri.prod.template`](../../deploy/env.tauri.prod.template). Web/backend production release: [`docs/RELEASE.md`](../../docs/RELEASE.md).
 
 ## Mobile (iOS / Android)
 

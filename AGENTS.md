@@ -19,8 +19,8 @@ Merge through normal PRs. Tear down when done: `git worktree remove ../stg-agent
 | Area | Paths | Notes |
 |------|--------|--------|
 | Backend API | `back/api/` | Cargo package name **`backend`** (not `back` or `api`). |
-| Compose / stack | `deploy/` | SurrealDB, Redis, backend container; used by `./scripts/start-back.sh` and CI. |
-| Web (Yew / WASM) | `front/web/` | Trunk + Yew; `npm` in this dir; run `./scripts/start-front.sh` from repo root. |
+| Compose / stack | `deploy/` | One product compose: SurrealDB, Redis, backend, frontend; used by `./scripts/start-back.sh`, CI, and production. |
+| Web (Yew / WASM) | `front/web/` | Trunk + Yew; `npm` in this dir. Full Docker UI is `start-back.sh`; Trunk debug is `./scripts/start-front.sh`. |
 | Tauri shell | `front/tauri/` | Embeds the same Yew app; `cargo tauri` from `front/tauri`. |
 | Shared types | `shared/` | Used by backend, frontend, and tests—coordinate contract changes. |
 | Integration tests | `testing/` | Needs stack up for integration runs (see `docs/testing/HOW_TO_RUN_TESTS.md`). |
@@ -44,10 +44,10 @@ Avoid assigning two agents to the same hotspot in one iteration (see below).
 - Quick **prod-like** smoke: `./scripts/test-prod-like-smoke.sh` or `./ci-local.sh smoke prod`
 - Full local CI (compose stages): `./ci-local.sh all`
 - **Dev + breakpoints:** `./scripts/dev-debug.sh` then `just backend-watch`
-- Backend stack (all in Docker): `./scripts/start-back.sh` · stop: `./scripts/stop-back.sh`
-- Frontend: `./scripts/start-front.sh` · Tauri: `./scripts/start-tauri.sh`
+- Full stack (all in Docker): `./scripts/start-back.sh` · stop: `./scripts/stop-back.sh`
+- Hybrid frontend (Trunk): `./scripts/start-front.sh` · Tauri: `./scripts/start-tauri.sh`
 - Deps only (backend on host): `./scripts/start-deps.sh` then e.g. `just backend-watch`
-- **Server:** install GHCR images: `./scripts/install-from-ci.sh <tag>` (see `deploy/README.md`)
+- **Production release:** follow `docs/RELEASE.md` (push `main`, CI gate, `./scripts/release.sh <sha>`)
 
 ## Cursor rules
 
@@ -60,3 +60,4 @@ Path-scoped rules live in **`.cursor/rules/`** (`*.mdc`). They reinforce the sam
 - `docs/DAILY_WORKFLOW.md` — daily local dev (prod snapshot, start commands)
 - `docs/setup/DEVELOPMENT_SETUP.md` — one-time environment setup
 - `docs/testing/HOW_TO_RUN_TESTS.md` — tests
+- `docs/RELEASE.md` — production release

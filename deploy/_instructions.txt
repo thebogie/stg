@@ -2,7 +2,7 @@ dev:
 Integration tests (no freeze): from repo root run  cargo test-integration
   (parallel cargo test -p testing queues on Surreal connect lock).
 
-split screen: 
+split screen:
   clear; just backend-watch
 
 
@@ -16,13 +16,10 @@ then when failures happend run FULL_PROD_TEST_ITERATE=1 ./scripts/full-prod-test
 then one more time with the full-prod-test.sh
 
 
-prod shuffle:
-rsync -az ./deploy/ thebogie@192.168.1.51:/home/thebogie/stg/deploy/
-
-Local: ./scripts/full-prod-test.sh passes (iterate flags only speed retries — they do not replace tests).
-  Green exit means all three passed: unit (cargo test -p backend), full integration (testing crate, --include-ignored),
-  and Playwright E2E. _build/<BUILD_VERSION>/deploy_gate.txt records that.
-Push main → CI green → note the image tag (SHA or latest).
-rsync (or copy) refreshed deploy/ to the server, including migrations/.
-On server, from deploy/: ./deploy_stg.sh <tag> (same tag CI built).
+prod shuffle (canonical steps: docs/RELEASE.md):
+Optional local rehearsal: ./scripts/full-prod-test.sh (iterate flags only speed retries — they do not replace tests).
+Push main → Production CI/CD runs the prod gate, then tags GHCR with the short SHA.
+SHA=$(git rev-parse --short HEAD)
+./scripts/release.sh "$SHA"
+  Waits for GHCR, rsyncs deploy/ (keeps remote config/.env.prod), sudo ./deploy_stg.sh "$SHA", verifies /health and /version.
 If this release added bgg_catalog (or similar), run data once: copy boardgames_ranks.csv on the server, then from deploy/: ./import_bgg_catalog.sh /path/to/boardgames_ranks.csv (uses BACKEND_IMAGE from /etc/stg/stg.env — no cargo). Optional: BGG_IMPORT_MAX_ROWS=10000 ./import_bgg_catalog.sh ...

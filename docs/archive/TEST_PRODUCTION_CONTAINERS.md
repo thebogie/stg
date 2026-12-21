@@ -1,3 +1,5 @@
+> **Archived.** Current production release path: [docs/RELEASE.md](../RELEASE.md).
+
 # Testing Production Containers
 
 **Current approach:** The scripts referenced below (`run-all-tests.sh`, `run-tests-setup-prod.sh`) are not in the repo. To test the stack that matches production (SurrealDB, Redis, backend), use **`./ci-local.sh all`** (or `./ci-local.sh build`, `unit`, `integration`, `e2e`). Production deploy is via GHCR: see [GHCR_SETUP.md](GHCR_SETUP.md).

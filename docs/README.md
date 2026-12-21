@@ -1,11 +1,12 @@
 # Documentation index
 
-Start here for project docs. **Daily dev:** [DAILY_WORKFLOW.md](DAILY_WORKFLOW.md). Repo layout: [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md). CI/script index: [WORKFLOW.txt](WORKFLOW.txt). The project follows **Rust, Yew, Tauri, SurrealDB, and Redis**; docs in **[archive/](archive/README.md)** (especially `archive/outdated-stack/`) are obsolete and for reference only.
+Start here for project docs. **Daily dev:** [DAILY_WORKFLOW.md](DAILY_WORKFLOW.md). **Production release:** [RELEASE.md](RELEASE.md). Repo layout: [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md). CI/script index: [WORKFLOW.txt](WORKFLOW.txt). The project follows **Rust, Yew, Tauri, SurrealDB, and Redis**; docs in **[archive/](archive/README.md)** (especially `archive/outdated-stack/`) are obsolete and for reference only.
 
 ## Quick links
 
 ### Getting started
-- **[Daily workflow](DAILY_WORKFLOW.md)** – **Start here:** local dev, prod snapshot import, test, deploy
+- **[Daily workflow](DAILY_WORKFLOW.md)** – **Start here:** local dev, prod snapshot import, test
+- **[Release](RELEASE.md)** – **Production:** CI gate, GHCR SHA, `./scripts/release.sh`
 - **[Project structure](PROJECT_STRUCTURE.md)** – Repo layout, back/api, front/web, config, scripts
 - **[Development setup](setup/DEVELOPMENT_SETUP.md)** – One-time env setup and troubleshooting
 - **[Workflow](WORKFLOW.txt)** – CI and script entrypoints (one-page reference)
@@ -32,11 +33,9 @@ Start here for project docs. **Daily dev:** [DAILY_WORKFLOW.md](DAILY_WORKFLOW.m
 - **[Admin authorization](ADMIN_AUTHORIZATION_SYSTEM.md)** – Admin system
 
 ### Deployment and workflows
-- **[Daily workflow](DAILY_WORKFLOW.md)** – Local dev, prod snapshot, test, deploy
-- **[GHCR setup](GHCR_SETUP.md)** – **Primary deployment**: build on push, pull from GHCR on production
-- **[Test-then-deploy workflow](TEST_THEN_DEPLOY_WORKFLOW.md)** – Test before deploy (references GHCR)
-- **[CI/CD](CI_CD.md)** – Pipeline overview (SurrealDB + Redis, ci-local.sh)
-- **[Deploy directory](../deploy/README.md)** – Docker Compose and usage
+- **[Release](RELEASE.md)** – **Primary production path**: push, CI gate, SHA images, `./scripts/release.sh`
+- **[Daily workflow](DAILY_WORKFLOW.md)** – Local dev, prod snapshot, test
+- **[Deploy directory](../deploy/README.md)** – Server `deploy/` contents and the product compose file
 
 ## Doc layout
 

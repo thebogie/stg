@@ -25,7 +25,7 @@ Production (`deploy/docker-compose.yml`):
 - Shared volume `${VOLUME_PATH}/playwright_jobs` — per-job logs under `/jobs/{job_id}/`
 - API returns `job_id`; UI polls `GET .../automate/{job_id}/status` until `completed` or `failed`
 
-Build worker image: `./scripts/build-playwright-worker-image.sh` (local dev only; production uses GHCR via `./deploy/deploy_stg.sh <tag>`).
+Build worker image: `./scripts/build-playwright-worker-image.sh` (local dev only; production uses GHCR via `docs/RELEASE.md`).
 
 Default: headless fill, **stops before final BGG submit** (`BGG_AUTO_SUBMIT=0`).
 

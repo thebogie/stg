@@ -2,7 +2,7 @@ WORKFLOW — Primary entrypoints (see scripts/README.md)
 
 1. Full prod-image gate (unit + full integration + Playwright, prod-built images)
    ./scripts/test-prod-gate.sh
-   Uses: config/.env.prod, deploy/docker-compose.full.yml
+   Uses: config/.env.prod, deploy/docker-compose.yml
 
 2. Quick prod-like smoke (build + unit + stack + short tests, then down)
    ./scripts/test-prod-like-smoke.sh
@@ -14,31 +14,33 @@ WORKFLOW — Primary entrypoints (see scripts/README.md)
 
 4. Dev + breakpoints (Surreal/Redis in Docker; backend on host)
    ./scripts/dev-debug.sh  then  just backend-watch
+   then: ./scripts/start-front.sh
    Uses: config/.env.dev
    Prod snapshot: SURREAL_SEED_DIR + SURREAL_SEED_FORCE=1 — see docs/DAILY_WORKFLOW.md
 
-5. Backend (terminal 1 — all in Docker)
-   ./scripts/start-back.sh              # start (build if needed)
+5. Full stack (default daily run — all in Docker)
+   ./scripts/start-back.sh              # start (build if needed); UI at FRONTEND_PORT
    ./scripts/start-back.sh --no-build    # start existing images only, no rebuild
    ./scripts/stop-back.sh                # stop stack
    Uses: config/.env.dev (or .env.prod), deploy/docker-compose.yml
 
-6. Frontend (terminal 2 — standalone Yew or Tauri)
+6. Hybrid frontend (Trunk or Tauri; only when not using the Docker UI)
    ./scripts/start-front.sh       # browser: Yew/Trunk at FRONTEND_PORT
    ./scripts/start-tauri.sh       # desktop app: Tauri window (embeds same Yew)
    Uses: config/.env.dev (BACKEND_URL, FRONTEND_PORT). Tauri needs: cargo install tauri-cli
 
-7. Production (install images CI built — same tags as GHCR)
-   ./scripts/install-from-ci.sh <tag>   (from repo; wraps deploy/deploy_stg.sh)
-   Or from deploy/ on server: ./deploy_stg.sh <tag>
-   See docs/GHCR_SETUP.md and deploy/README.md
+7. Production (see docs/RELEASE.md)
+   git push origin main                 # CI runs the prod gate, then tags GHCR with the short SHA
+   ./scripts/release.sh <sha>           # wait for images, rsync deploy/, deploy, verify
 
-Note: deploy/ has a single docker-compose.yml (SurrealDB, Redis, backend). Frontend
-runs standalone via scripts/start-front.sh or start-tauri.sh, not in this compose.
+Note: deploy/docker-compose.yml is the product stack (SurrealDB, Redis, Ollama,
+backend, Playwright worker, frontend). docker-compose.full.yml is a compatibility
+include for older systemd units.
 
 Env files (use either per run)
   config/.env.dev   — create: ./config/setup-env.sh dev
   config/.env.prod  — create: ./config/setup-env.sh prod
+  Canonical prod template: config/env.prod.template (copied to deploy/config/)
 
   Choose which env a script uses:
   • Argument: ./scripts/start-back.sh dev   or   ./scripts/ci.sh all prod

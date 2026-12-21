@@ -36,7 +36,8 @@ Scripts load env via `scripts/load-env.sh` (default: dev). Override: `./scripts/
 ## Tests
 
 ```bash
-./ci-local.sh all              # build, unit, integration, e2e
+./scripts/test-prod-gate.sh    # production release gate
+./ci-local.sh all              # shorter local loop: build, unit, integration, health
 ./ci-local.sh unit             # unit only
 ```
 
@@ -45,7 +46,7 @@ See [testing/HOW_TO_RUN_TESTS.md](../testing/HOW_TO_RUN_TESTS.md).
 ## Relevant paths
 
 - **config/** — `.env.dev`, `.env.prod`, templates, `setup-env.sh`
-- **deploy/** — `docker-compose.yml` (SurrealDB, Redis, backend)
+- **deploy/** — `docker-compose.yml` (SurrealDB, Redis, backend, frontend)
 - **scripts/** — `start-back.sh`, `start-deps.sh`, `start-front.sh`, `stop-back.sh`, `dev-debug.sh`, `load-env.sh`
 - **data/dev/** — gitignored local DB/Redis mounts (default `VOLUME_PATH`)
 
@@ -59,6 +60,7 @@ See [testing/HOW_TO_RUN_TESTS.md](../testing/HOW_TO_RUN_TESTS.md).
 
 ## See also
 
-- [DAILY_WORKFLOW.md](../DAILY_WORKFLOW.md) — prod snapshot, daily start commands, deploy
+- [DAILY_WORKFLOW.md](../DAILY_WORKFLOW.md) — prod snapshot, daily start commands
+- [RELEASE.md](../RELEASE.md) — production release
 - [WORKFLOW.txt](../WORKFLOW.txt) — CI and script entrypoints
 - [setup/SURREALDB_UI.md](SURREALDB_UI.md) — Surrealist / DB UI

@@ -25,7 +25,7 @@ pub struct AuthMiddleware {
 #[async_trait::async_trait]
 impl SessionValidator for AuthMiddleware {
     async fn validate_session(&self, session_id: &str) -> Result<String, Error> {
-        let mut conn = self.redis.get_async_connection().await.map_err(|e| {
+        let mut conn = self.redis.get_multiplexed_async_connection().await.map_err(|e| {
             log_auth_event("auth.session.invalid", None, Some(&e.to_string()));
             ErrorUnauthorized("Redis connection error")
         })?;
@@ -49,7 +49,7 @@ pub struct AdminAuthMiddleware {
 #[async_trait::async_trait]
 impl SessionValidator for AdminAuthMiddleware {
     async fn validate_session(&self, session_id: &str) -> Result<String, Error> {
-        let mut conn = self.redis.get_async_connection().await.map_err(|e| {
+        let mut conn = self.redis.get_multiplexed_async_connection().await.map_err(|e| {
             log::error!("AdminAuthMiddleware: Failed to get Redis connection: {}", e);
             ErrorUnauthorized("Authentication service unavailable")
         })?;
@@ -154,7 +154,7 @@ where
 
             // Check Redis for session
             log::debug!("Checking Redis for session ID");
-            let mut conn = match redis.get_async_connection().await {
+            let mut conn = match redis.get_multiplexed_async_connection().await {
                 Ok(c) => {
                     log::debug!("Successfully connected to Redis");
                     c
@@ -288,7 +288,7 @@ where
             log::debug!("AdminAuthMiddleware: Found session ID");
 
             // Get player ID from session
-            let mut redis_conn = match redis.get_async_connection().await {
+            let mut redis_conn = match redis.get_multiplexed_async_connection().await {
                 Ok(conn) => conn,
                 Err(e) => {
                     log::error!("AdminAuthMiddleware: Failed to get Redis connection: {}", e);

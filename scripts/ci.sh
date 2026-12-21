@@ -41,7 +41,7 @@ export VOLUME_PATH="$VOL_BASE"
 chmod 777 "$VOLUME_PATH/surrealdb_data" 2>/dev/null || true
 
 stg_compose() {
-  docker compose --project-directory "$ROOT" "$@"
+  docker compose -p stg --project-directory "$ROOT/deploy" "$@"
 }
 
 run_build() {
@@ -55,13 +55,16 @@ run_unit() {
   cargo test -p backend --no-fail-fast
 }
 
+# CI integration/e2e need the API stack. Frontend is covered by the prod gate.
+CI_STACK_SERVICES=(surrealdb redis ollama wait-for-surrealdb playwright-worker backend)
+
 compose_up_stack() {
-  if stg_compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --build; then
+  if stg_compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --build "${CI_STACK_SERVICES[@]}"; then
     return 0
   fi
   echo "==> docker compose up failed; attempting cleanup and retry..."
   stg_compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" down --remove-orphans || true
-  stg_compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --build
+  stg_compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --build "${CI_STACK_SERVICES[@]}"
 }
 
 wait_for_backend_health() {

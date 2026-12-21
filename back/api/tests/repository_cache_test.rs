@@ -48,7 +48,7 @@ async fn test_cache_invalidation_patterns() {
     let Some(redis_client) = create_test_redis_client() else {
         return;
     };
-    if redis_client.get_async_connection().await.is_err() {
+    if redis_client.get_multiplexed_async_connection().await.is_err() {
         eprintln!("Skipping test_cache_invalidation_patterns: Redis not reachable");
         return;
     }

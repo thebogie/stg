@@ -1,7 +1,8 @@
 #!/bin/bash
-# Start standalone frontend (Yew/Trunk). Run in terminal 2; start backend first with ./scripts/start-back.sh
+# Start standalone frontend (Yew/Trunk) for hybrid debug. Full Docker already serves the app:
+#   ./scripts/start-back.sh  →  http://127.0.0.1:${FRONTEND_PORT}
 # Usage: ./scripts/start-front.sh [dev|prod]   or   ENV=prod ./scripts/start-front.sh
-# Default: dev.
+# Default: dev. Stops the stg-frontend container if it is holding FRONTEND_PORT.
 
 set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,6 +15,11 @@ source "$SCRIPT_DIR/load-env.sh" "$ENV_ARG"
 if [ ! -d "$FRONTEND_DIR" ]; then
   echo "Error: Frontend not found: $FRONTEND_DIR"
   exit 1
+fi
+
+if docker inspect stg-frontend >/dev/null 2>&1; then
+  echo "==> Stopping stg-frontend so Trunk can bind port ${FRONTEND_PORT}"
+  docker stop stg-frontend >/dev/null
 fi
 
 cd "$FRONTEND_DIR"

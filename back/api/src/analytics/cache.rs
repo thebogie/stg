@@ -134,7 +134,7 @@ impl RedisAnalyticsCache {
 
     pub async fn get(&self, key: &str) -> Option<String> {
         let full_key = self.full_key(key);
-        let mut conn = match self.client.get_async_connection().await {
+        let mut conn = match self.client.get_multiplexed_async_connection().await {
             Ok(c) => c,
             Err(e) => {
                 warn!("Redis analytics cache get connection: {}", e);
@@ -143,7 +143,7 @@ impl RedisAnalyticsCache {
         };
         match redis::cmd("GET")
             .arg(&full_key)
-            .query_async::<_, Option<String>>(&mut conn)
+            .query_async::<Option<String>>(&mut conn)
             .await
         {
             Ok(v) => v,
@@ -161,7 +161,7 @@ impl RedisAnalyticsCache {
 
     pub async fn set_with_ttl(&self, key: String, value: String, ttl: Duration) {
         let full_key = self.full_key(&key);
-        let mut conn = match self.client.get_async_connection().await {
+        let mut conn = match self.client.get_multiplexed_async_connection().await {
             Ok(c) => c,
             Err(e) => {
                 warn!("Redis analytics cache set connection: {}", e);
@@ -173,7 +173,7 @@ impl RedisAnalyticsCache {
             .arg(&full_key)
             .arg(ttl_secs)
             .arg(&value)
-            .query_async::<_, ()>(&mut conn)
+            .query_async::<()>(&mut conn)
             .await
         {
             warn!("Redis analytics cache SETEX {}: {}", full_key, e);
@@ -182,13 +182,13 @@ impl RedisAnalyticsCache {
 
     pub async fn remove(&self, key: &str) {
         let full_key = self.full_key(key);
-        let mut conn = match self.client.get_async_connection().await {
+        let mut conn = match self.client.get_multiplexed_async_connection().await {
             Ok(c) => c,
             Err(_) => return,
         };
         let _ = redis::cmd("DEL")
             .arg(&full_key)
-            .query_async::<_, ()>(&mut conn)
+            .query_async::<()>(&mut conn)
             .await;
     }
 
@@ -213,7 +213,7 @@ impl RedisAnalyticsCache {
         };
         let mut cursor: usize = 0;
         loop {
-            let mut conn = match self.client.get_async_connection().await {
+            let mut conn = match self.client.get_multiplexed_async_connection().await {
                 Ok(c) => c,
                 Err(_) => break,
             };
@@ -233,7 +233,7 @@ impl RedisAnalyticsCache {
             if !result.1.is_empty() {
                 let _ = redis::cmd("DEL")
                     .arg(&result.1)
-                    .query_async::<_, ()>(&mut conn)
+                    .query_async::<()>(&mut conn)
                     .await;
             }
             if cursor == 0 {

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stop the Docker backend stack (SurrealDB, Redis, backend). No rebuild.
+# Stop the Docker stack (SurrealDB, Redis, backend, frontend, workers). No rebuild.
 # Usage: ./scripts/stop-back.sh [dev|prod]   or   ENV=prod ./scripts/stop-back.sh
 # Default: dev (must match the env you used for start-back.sh to find the same project).
 
@@ -15,5 +15,5 @@ export COMPOSE_PROJECT_NAME=stg
 COMPOSE_FILE="$ROOT/deploy/docker-compose.yml"
 ENV_FILE="$ROOT/config/.env.${RUST_ENV}"
 
-echo "==> Stopping backend stack..."
+echo "==> Stopping stack..."
 docker compose -p stg --project-directory "$ROOT/deploy" -f "$COMPOSE_FILE" --env-file "$ENV_FILE" down

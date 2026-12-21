@@ -108,7 +108,7 @@ impl TestEnvironment {
         for attempt in 1..=8 {
             let conn_ok = tokio::time::timeout(
                 Duration::from_millis(500),
-                redis_client.get_async_connection(),
+                redis_client.get_multiplexed_async_connection(),
             )
             .await
             .ok()
@@ -201,7 +201,7 @@ impl TestEnvironment {
             // Redis connect can hang (e.g. network/DNS issues in some environments),
             // so bound it with a short timeout per attempt to avoid "stuck" tests.
             let conn_ok =
-                tokio::time::timeout(Duration::from_secs(2), redis_client.get_async_connection())
+                tokio::time::timeout(Duration::from_secs(2), redis_client.get_multiplexed_async_connection())
                     .await
                     .ok()
                     .and_then(|r| r.ok())

@@ -1,3 +1,5 @@
+> **Archived.** Current production release path: [docs/RELEASE.md](../RELEASE.md).
+
 # GitHub Container Registry (GHCR) — Build on commit, pull from production
 
 Once you run tests locally and push to `main`, GitHub Actions builds the backend Docker image and pushes it to GHCR. On your production machine you pull that image and run it with your existing stack.

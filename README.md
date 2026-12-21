@@ -70,13 +70,15 @@ A comprehensive gaming platform built with Rust for managing tournaments, compet
    # Edit the created file(s) as needed
    ```
 
-3. **Run backend (terminal 1)** – SurrealDB + Redis + API
+3. **Run the stack** – SurrealDB + Redis + API + web UI
    ```bash
    ./scripts/start-back.sh
    ```
 
-4. **Run frontend (terminal 2)** – Yew in browser or Tauri window
+4. **Optional hybrid debug** – backend on the host, Trunk frontend
    ```bash
+   ./scripts/start-deps.sh
+   just backend-watch
    ./scripts/start-front.sh    # or: ./scripts/start-tauri.sh
    ```
 
@@ -87,16 +89,16 @@ A comprehensive gaming platform built with Rust for managing tournaments, compet
    echo "Backend:  http://localhost:${BACKEND_PORT}"
    ```
 
-For full setup and workflows, see **[docs/DAILY_WORKFLOW.md](docs/DAILY_WORKFLOW.md)** (local dev, prod snapshot) and **[docs/README.md](docs/README.md)**. Production deploy: **[docs/GHCR_SETUP.md](docs/GHCR_SETUP.md)**.
+For full setup and workflows, see **[docs/DAILY_WORKFLOW.md](docs/DAILY_WORKFLOW.md)** (local dev, prod snapshot) and **[docs/README.md](docs/README.md)**. Production release: **[docs/RELEASE.md](docs/RELEASE.md)**.
 
 ## Documentation
 
 - **[Documentation index](docs/README.md)** – Start here for all docs
-- **[Daily workflow](docs/DAILY_WORKFLOW.md)** – Local dev, prod snapshot import, test, deploy
+- **[Daily workflow](docs/DAILY_WORKFLOW.md)** – Local dev, prod snapshot import, test
 - **[Project structure](docs/PROJECT_STRUCTURE.md)** – Repo layout and run commands
 - **[Development setup](docs/setup/DEVELOPMENT_SETUP.md)** – One-time env setup and troubleshooting
 - **[Testing](docs/testing/HOW_TO_RUN_TESTS.md)** – How to run tests
-- **[Deployment (GHCR)](docs/GHCR_SETUP.md)** – Build on push, pull on production
+- **[Release](docs/RELEASE.md)** – Production release path (CI gate, GHCR SHA, `./scripts/release.sh`)
 
 ## Development
 
@@ -109,7 +111,7 @@ For full setup and workflows, see **[docs/DAILY_WORKFLOW.md](docs/DAILY_WORKFLOW
 ├── testing/          # Integration tests
 ├── config/           # Env templates + generated .env.* (not committed)
 ├── data/             # Local Docker bind mounts (gitignored)
-├── deploy/           # Docker Compose (SurrealDB, Redis, backend)
+├── deploy/           # Docker Compose (SurrealDB, Redis, backend, frontend)
 ├── scripts/          # start-back, start-front, ci, prod gate, etc.
 └── docs/             # Documentation
 ```
@@ -118,7 +120,7 @@ For full setup and workflows, see **[docs/DAILY_WORKFLOW.md](docs/DAILY_WORKFLOW
 ```bash
 ./scripts/test-prod-gate.sh      # full gate: prod-built images + Playwright (see scripts/README.md)
 ./ci-local.sh smoke prod         # quick prod-like smoke (build + unit + short stack tests)
-./ci-local.sh all                # build, unit, integration, e2e (compose.yml)
+./ci-local.sh all                # shorter local loop: build, unit, integration, health
 ./ci-local.sh unit               # unit only
 cargo nextest run -p backend     # backend unit tests
 ```

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run SurrealDB migration files in deploy/migrations in lexical order.
 # Intended for production deploys after SurrealDB is up and before backend/frontend start.
+# Skips files already recorded in schema_migrations.
 #
 # Usage:
 #   ./run_surreal_migrations.sh
@@ -26,16 +27,42 @@ SURREAL_USER="${SURREAL_USER:-root}"
 SURREAL_PASSWORD="${SURREAL_PASSWORD:-root}"
 
 wait_surrealdb() {
-  echo "==> Waiting for SurrealDB at $SURREAL_ENDPOINT (up to 60s)..."
+  echo "==> Waiting for SurrealDB at $SURREAL_ENDPOINT/health (up to 60s)..."
   for _ in $(seq 1 20); do
-    if wget -q -O- --tries=1 "$SURREAL_ENDPOINT" >/dev/null 2>&1; then
+    if curl -sf --connect-timeout 2 "$SURREAL_ENDPOINT/health" >/dev/null 2>&1; then
       echo "==> SurrealDB is ready."
       return 0
     fi
     sleep 3
   done
-  echo "SurrealDB is not reachable at $SURREAL_ENDPOINT" >&2
+  echo "SurrealDB is not reachable at $SURREAL_ENDPOINT/health" >&2
   return 1
+}
+
+surreal_sql() {
+  local query="$1"
+  local body="USE NS ${SURREAL_NS}; USE DB ${SURREAL_DB}; ${query}"
+  curl -sS --connect-timeout 5 --max-time 30 -X POST \
+    -H "Accept: application/json" \
+    -u "${SURREAL_USER}:${SURREAL_PASSWORD}" \
+    --data-binary "$body" \
+    "$SURREAL_ENDPOINT/sql"
+}
+
+migration_applied() {
+  local migration_id="$1"
+  local out
+  out="$(surreal_sql "SELECT name FROM schema_migrations WHERE name = '${migration_id}' LIMIT 1;" 2>/dev/null || true)"
+  if [ -z "$out" ]; then
+    return 1
+  fi
+  if command -v jq >/dev/null 2>&1; then
+    printf '%s' "$out" | jq -e --arg id "$migration_id" '
+      [.. | objects | select(has("name")) | .name] | index($id)
+    ' >/dev/null 2>&1
+  else
+    printf '%s' "$out" | grep -F "$migration_id" >/dev/null 2>&1
+  fi
 }
 
 if [ ! -d "$MIGRATIONS_DIR" ]; then
@@ -62,6 +89,11 @@ for migration in "${MIGRATION_FILES[@]}"; do
   migration_dir="$(cd "$(dirname "$migration")" && pwd)"
   migration_abs="$migration_dir/$migration_file"
   migration_id="$migration_file"
+
+  if migration_applied "$migration_id"; then
+    echo "==> Skipping already applied migration: $migration_file"
+    continue
+  fi
 
   echo "==> Applying migration: $migration_file"
   docker run --rm --network host \

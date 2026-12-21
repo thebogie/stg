@@ -99,7 +99,7 @@ pub async fn login_handler_prod(
     if let Some(peer) = req.peer_addr() {
         let ip = peer.ip().to_string();
         let key = format!("login:{}:{}", ip, login.email);
-        if let Ok(mut conn) = redis_client.get_async_connection().await {
+        if let Ok(mut conn) = redis_client.get_multiplexed_async_connection().await {
             let _: () = redis::cmd("INCR")
                 .arg(&key)
                 .query_async(&mut conn)

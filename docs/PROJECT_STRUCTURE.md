@@ -16,7 +16,7 @@ Both talk to the same **back** API (see config `BACKEND_URL` / `BACKEND_PORT`).
 | Path | Description |
 |------|-------------|
 | **back/api** | Rust API (Actix-web). Package name: `backend`. Uses SurrealDB and Redis. |
-| **deploy/** | Single Docker Compose: SurrealDB, Redis, backend. Used by `./scripts/start-back.sh` and `./ci-local.sh`. Frontend runs standalone (not in this compose). |
+| **deploy/** | One Docker Compose: SurrealDB, Redis, Ollama, backend, Playwright worker, frontend. Used by `./scripts/start-back.sh`, `./ci-local.sh`, the prod gate, and production. |
 
 SurrealDB and Redis run as containers only (see `deploy/docker-compose.yml`). No ArangoDB in the current stack.
 
@@ -50,6 +50,6 @@ Do not store secrets under `data/`. Do not put compose files or `.env` files her
 - **CI driver (stages):** `./ci-local.sh [build|unit|smoke|integration|e2e|all] [dev|prod]`. Uses `deploy/docker-compose.yml` and `config/.env.*`.
 - **Daily dev (incl. prod snapshot):** `docs/DAILY_WORKFLOW.md`.
 - **Dev + breakpoints:** `./scripts/dev-debug.sh` then `just backend-watch`.
-- **Backend in Docker:** `./scripts/start-back.sh` · stop: `./scripts/stop-back.sh`.
-- **Frontend:** `./scripts/start-front.sh` or `./scripts/start-tauri.sh` (uses `config/.env.dev`).
-- **Production install from GHCR:** `./scripts/install-from-ci.sh <tag>` on the server (wraps `deploy/deploy_stg.sh`). See `docs/GHCR_SETUP.md` and `deploy/README.md`.
+- **Full stack in Docker:** `./scripts/start-back.sh` · stop: `./scripts/stop-back.sh`. UI at `FRONTEND_PORT`.
+- **Hybrid frontend:** `./scripts/start-front.sh` or `./scripts/start-tauri.sh` (uses `config/.env.dev`).
+- **Production release:** [docs/RELEASE.md](RELEASE.md) (`git push origin main`, CI gate + GHCR SHA, `./scripts/release.sh <sha>`).

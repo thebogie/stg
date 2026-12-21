@@ -63,7 +63,7 @@ impl Validate for ContestDto {
             use validator::ValidationErrorsKind;
             errors
                 .errors_mut()
-                .entry("venue")
+                .entry(std::borrow::Cow::Borrowed("venue"))
                 .or_insert(ValidationErrorsKind::Struct(Box::new(e)));
         }
         // Validate stop > start
@@ -73,7 +73,7 @@ impl Validate for ContestDto {
             err.message = Some("stop must be after start".into());
             errors
                 .errors_mut()
-                .entry("stop")
+                .entry(std::borrow::Cow::Borrowed("stop"))
                 .or_insert(ValidationErrorsKind::Field(vec![err]));
         }
         let long_score_idxs: Vec<usize> = self

@@ -21,7 +21,7 @@ async fn test_redis_connection() -> Result<()> {
     env.wait_for_ready().await?;
 
     let client = redis::Client::open(env.redis_url())?;
-    let mut conn = client.get_async_connection().await?;
+    let mut conn = client.get_multiplexed_async_connection().await?;
 
     // Test basic Redis operations
     let _: () = conn.set("test_key", "test_value").await?;
@@ -78,7 +78,7 @@ async fn test_redis_multiple_keys() -> Result<()> {
     env.wait_for_ready().await?;
 
     let client = redis::Client::open(env.redis_url())?;
-    let mut conn = client.get_async_connection().await?;
+    let mut conn = client.get_multiplexed_async_connection().await?;
 
     for (key, value) in test_cases {
         // Set and get value

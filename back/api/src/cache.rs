@@ -30,13 +30,13 @@ impl RedisCache {
         let full_key = self.full_key(key);
         let mut conn = self
             .client
-            .get_async_connection()
+            .get_multiplexed_async_connection()
             .await
             .map_err(|e| format!("Failed to get Redis connection: {}", e))?;
 
         match redis::cmd("GET")
             .arg(&full_key)
-            .query_async::<_, Option<String>>(&mut conn)
+            .query_async::<Option<String>>(&mut conn)
             .await
         {
             Ok(Some(value)) => {
@@ -53,7 +53,7 @@ impl RedisCache {
                         // Delete the corrupted cache entry
                         let _ = redis::cmd("DEL")
                             .arg(&full_key)
-                            .query_async::<_, ()>(&mut conn)
+                            .query_async::<()>(&mut conn)
                             .await;
                         Ok(None)
                     }
@@ -90,7 +90,7 @@ impl RedisCache {
 
         let mut conn = self
             .client
-            .get_async_connection()
+            .get_multiplexed_async_connection()
             .await
             .map_err(|e| format!("Failed to get Redis connection: {}", e))?;
 
@@ -99,7 +99,7 @@ impl RedisCache {
             .arg(&full_key)
             .arg(ttl_seconds)
             .arg(&serialized)
-            .query_async::<_, ()>(&mut conn)
+            .query_async::<()>(&mut conn)
             .await
         {
             Ok(_) => {
@@ -119,13 +119,13 @@ impl RedisCache {
         let full_key = self.full_key(key);
         let mut conn = self
             .client
-            .get_async_connection()
+            .get_multiplexed_async_connection()
             .await
             .map_err(|e| format!("Failed to get Redis connection: {}", e))?;
 
         match redis::cmd("DEL")
             .arg(&full_key)
-            .query_async::<_, ()>(&mut conn)
+            .query_async::<()>(&mut conn)
             .await
         {
             Ok(_) => {
@@ -145,7 +145,7 @@ impl RedisCache {
         let search_pattern = self.full_key(pattern);
         let mut conn = self
             .client
-            .get_async_connection()
+            .get_multiplexed_async_connection()
             .await
             .map_err(|e| format!("Failed to get Redis connection: {}", e))?;
 
@@ -604,13 +604,13 @@ mod tests {
             );
 
             // Manually insert invalid JSON into Redis (bypassing cache.set)
-            let mut conn = cache.client.get_async_connection().await.unwrap();
+            let mut conn = cache.client.get_multiplexed_async_connection().await.unwrap();
             let full_key = format!("test:cache:error:{}", "corrupted_key");
             redis::cmd("SETEX")
                 .arg(&full_key)
                 .arg(60)
                 .arg("invalid json{")
-                .query_async::<_, ()>(&mut conn)
+                .query_async::<()>(&mut conn)
                 .await
                 .unwrap();
 

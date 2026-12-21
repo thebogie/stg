@@ -19,7 +19,7 @@ test-everything:
 
 # Run ALL tests against PRODUCTION Docker containers
 # Builds production images with build version, runs unit/integration/e2e, writes _build/<build_version>/
-# Recommended before commit; then push to main triggers GHCR to build the same image
+# Recommended before a production release; then follow docs/RELEASE.md
 test-everything-prod:
     ./scripts/full-prod-test.sh
 

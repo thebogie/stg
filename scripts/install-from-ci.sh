@@ -2,8 +2,8 @@
 # Production: pull GHCR images tagged in CI and restart the full stack (same images the gate exercises).
 # Run on the server from a checkout that includes deploy/, or set DEPLOY_ROOT to your copied deploy/ tree.
 #
-# Usage: ./scripts/install-from-ci.sh <tag>
-#   <tag> = image label from GitHub Actions (e.g. latest, or short sha from the build)
+# Usage: ./scripts/install-from-ci.sh <sha>
+#   <sha> = short git SHA tagged by Production CI/CD (see docs/RELEASE.md)
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"

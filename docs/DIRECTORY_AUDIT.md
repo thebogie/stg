@@ -14,7 +14,7 @@
 | **shared**     | Shared types/DTOs between API and frontends. |
 | **testing**    | Integration tests (SurrealDB + Redis). Playwright E2E at repo root. |
 | **config**     | Env: `setup-env.sh dev|prod` → `.env.dev`, `.env.prod`. |
-| **deploy**     | Single `docker-compose.yml` (SurrealDB, Redis, backend). Used by `scripts/start-back.sh` and `ci-local.sh`. |
+| **deploy**     | Single `docker-compose.yml` (SurrealDB, Redis, backend, frontend). Used by `scripts/start-back.sh`, `ci-local.sh`, and production. |
 | **scripts**    | Shell only: `start-back.sh`, `start-front.sh`, `start-deps.sh`, `stop-back.sh`, `ci.sh`, `load-env.sh`, `backend-watch.sh`, `arango-to-surreal-import.sh`, `verify-surreal-local.sh`, `run-surreal-script.sh`. |
 | **.cargo**     | Cargo config. Needed for builds. |
 
@@ -44,4 +44,4 @@
 
 - **Single source of truth for layout:** [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md)
 - **Workflow:** [WORKFLOW.txt](WORKFLOW.txt)
-- **Deployment:** [GHCR_SETUP.md](GHCR_SETUP.md)
+- **Deployment:** [RELEASE.md](RELEASE.md)
