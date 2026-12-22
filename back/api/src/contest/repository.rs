@@ -22,6 +22,7 @@ use shared::SharedError;
 use std::collections::HashSet;
 use surrealdb::types::SurrealValue;
 use uuid::Uuid;
+use validator::Validate;
 
 /// Build Vec<Thing> from "table/key" or "table:key" ids for INSIDE bindings (SurrealDB v2 matches record id to Thing array).
 fn strings_to_thing_array(ids: &[String]) -> Vec<surrealdb::types::RecordId> {
@@ -2704,6 +2705,202 @@ impl ContestRepositoryImpl {
             .take(result_idx)
             .map_err(|e| format!("set_contest_moderation take: {}", e))?;
         Ok(())
+    }
+
+    fn parse_contest_datetime(
+        value: &serde_json::Value,
+    ) -> Option<chrono::DateTime<chrono::FixedOffset>> {
+        value
+            .as_str()
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map(|dt| dt.with_timezone(&chrono::FixedOffset::east_opt(0).unwrap()))
+    }
+
+    async fn venue_for_contest(
+        &self,
+        db: &Db,
+        contest_key: &str,
+    ) -> (String, String) {
+        let sql = self.query_with_scope(
+            "SELECT string::concat(out) AS venue_id FROM played_at WHERE `in` = type::record('contest', $key) LIMIT 1",
+        );
+        let venue_id = match db.query(&sql).bind(("key", contest_key.to_string())).await {
+            Ok(mut res) => {
+                let rows: Vec<serde_json::Value> =
+                    res.take(self.scope_result_index()).unwrap_or_default();
+                rows.first()
+                    .and_then(|row| row.get("venue_id"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| {
+                        let key = record_id_to_key(s, "venue");
+                        if key.is_empty() {
+                            s.to_string()
+                        } else {
+                            format!("venue/{}", key)
+                        }
+                    })
+                    .unwrap_or_default()
+            }
+            Err(_) => String::new(),
+        };
+        if venue_id.is_empty() {
+            return (String::new(), String::new());
+        }
+        let name = self
+            .venue_usecase
+            .get_venue(&venue_id)
+            .await
+            .map(|v| v.display_name)
+            .unwrap_or_default();
+        (venue_id, name)
+    }
+
+    /// Admin contest search, including pending and rejected rows.
+    pub async fn admin_search_contests(
+        &self,
+        db: &Db,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<shared::dto::admin::AdminContestSummary>, String> {
+        let limit = limit.clamp(1, 100) as i64;
+        let q = query.trim();
+        let sql = if q.is_empty() {
+            self.query_with_scope(
+                "SELECT string::concat(id) AS id, name, start, stop, duration_minutes, moderation_status FROM contest ORDER BY start DESC LIMIT $limit",
+            )
+        } else {
+            self.query_with_scope(
+                "SELECT string::concat(id) AS id, name, start, stop, duration_minutes, moderation_status FROM contest WHERE string::contains(string::lowercase(name), string::lowercase($q)) OR string::contains(string::lowercase(string::concat(id)), string::lowercase($q)) ORDER BY start DESC LIMIT $limit",
+            )
+        };
+        let mut qbuilder = db.query(&sql).bind(("limit", limit));
+        if !q.is_empty() {
+            qbuilder = qbuilder.bind(("q", q.to_string()));
+        }
+        let rows: Vec<serde_json::Value> = qbuilder
+            .await
+            .map_err(|e| format!("admin_search_contests: {}", e))?
+            .take(self.scope_result_index())
+            .unwrap_or_default();
+
+        let mut out = Vec::new();
+        for row in rows {
+            let Some(id_norm) = record_id_from_row(&row, None) else {
+                continue;
+            };
+            let key = record_id_to_key(&id_norm, "contest");
+            if key.is_empty() {
+                continue;
+            }
+            let Some(start) = row.get("start").and_then(Self::parse_contest_datetime) else {
+                continue;
+            };
+            let Some(stop) = row.get("stop").and_then(Self::parse_contest_datetime) else {
+                continue;
+            };
+            let (venue_id, venue_name) = self.venue_for_contest(db, &key).await;
+            out.push(shared::dto::admin::AdminContestSummary {
+                id: format!("contest/{}", key),
+                name: row
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                start,
+                stop,
+                duration_minutes: stored_or_elapsed_duration(parse_duration_minutes(&row), start, stop),
+                venue_id,
+                venue_name,
+                moderation_status: row
+                    .get("moderation_status")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+            });
+        }
+        Ok(out)
+    }
+
+    /// Update contest name, schedule, play time, and/or venue without rewriting games or outcomes.
+    pub async fn admin_update_contest_info(
+        &self,
+        contest_id: &str,
+        request: shared::dto::admin::AdminUpdateContestRequest,
+    ) -> Result<ContestDto, String> {
+        let mut existing = self
+            .find_details_by_id(contest_id)
+            .await
+            .ok_or_else(|| "Contest not found".to_string())?;
+        if let Some(name) = request.name {
+            existing.name = name;
+        }
+        if let Some(start) = request.start {
+            existing.start = start;
+        }
+        if let Some(stop) = request.stop {
+            existing.stop = stop;
+        }
+        let duration_provided = request.duration_minutes.is_some();
+        if let Some(duration) = request.duration_minutes {
+            existing.duration_minutes = Some(duration);
+        } else if existing.duration_minutes.is_none() {
+            existing.duration_minutes = Some(existing.elapsed_minutes());
+        }
+        if !duration_provided
+            && existing
+                .duration_minutes
+                .is_some_and(|mins| mins > existing.elapsed_minutes())
+        {
+            existing.duration_minutes = Some(existing.elapsed_minutes());
+        }
+        existing
+            .validate()
+            .map_err(|e| format!("validation_failed: {}", e))?;
+
+        let key = record_id_to_key(&existing.id, "contest");
+        if key.is_empty() {
+            return Err("Invalid contest id".to_string());
+        }
+        let duration_minutes = existing.play_minutes();
+        let update_sql = self.query_with_scope(
+            "UPDATE type::record('contest', $key) SET name = $name, start = type::datetime($start), stop = type::datetime($stop), duration_minutes = $duration_minutes",
+        );
+        self.db
+            .query(&update_sql)
+            .bind(("key", key.clone()))
+            .bind(("name", existing.name.clone()))
+            .bind(("start", existing.start.to_rfc3339()))
+            .bind(("stop", existing.stop.to_rfc3339()))
+            .bind(("duration_minutes", duration_minutes))
+            .await
+            .map_err(|e| format!("Failed to update contest: {}", e))?;
+
+        if let Some(venue_id) = request.venue_id.filter(|id| !id.trim().is_empty()) {
+            let venue = self
+                .venue_usecase
+                .get_venue(&venue_id)
+                .await
+                .map_err(|e| format!("Failed to get venue: {}", e))?;
+            let current_key = record_id_to_key(&existing.venue.id, "venue");
+            let next_key = record_id_to_key(&venue.id, "venue");
+            if current_key != next_key {
+                let contest_rid = surrealdb::types::RecordId::new("contest", key.as_str());
+                let delete_sql =
+                    self.query_with_scope("DELETE FROM played_at WHERE `in` = $contest_id");
+                self.db
+                    .query(&delete_sql)
+                    .bind(("contest_id", contest_rid))
+                    .await
+                    .map_err(|e| format!("Failed to remove venue edge: {}", e))?;
+                self.create_played_at_relation(&existing.id, &venue.id)
+                    .await
+                    .map_err(|e| format!("Failed to set contest venue: {:?}", e))?;
+            }
+        }
+
+        self.find_details_by_id(&existing.id)
+            .await
+            .ok_or_else(|| "Contest not found after update".to_string())
     }
 }
 

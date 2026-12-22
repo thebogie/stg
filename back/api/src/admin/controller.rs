@@ -1,16 +1,23 @@
 use actix_web::{web, HttpMessage, HttpResponse};
 use serde::Deserialize;
 use serde_json::json;
+use shared::dto::admin::AdminUpdateContestRequest;
 use shared::dto::player::{
     AdminCreatePlayerRequest, AdminResetPasswordRequest, AdminUpdatePlayerRequest, PlayerDto,
 };
+use shared::dto::venue::VenueDto;
+use shared::models::venue::VenueSource;
 use validator::Validate;
 
 use crate::auth::AdminAuthMiddleware;
+use crate::contest::repository::ContestRepositoryImpl;
 use crate::player::error::PlayerError;
 use crate::player::repository::{PlayerRepository, PlayerRepositoryImpl};
 use crate::player::usecase::{PlayerUseCase, PlayerUseCaseImpl};
 use crate::sell::playwright_queue;
+use crate::surreal_helpers::canonical_id_from_http_path_param;
+use crate::venue::repository::{VenueRepository, VenueRepositoryImpl};
+use crate::venue::usecase::{VenueUseCase, VenueUseCaseImpl};
 
 fn normalize_player_id(player_id: &str) -> String {
     if player_id.contains('/') {
@@ -203,6 +210,133 @@ async fn set_admin_handler(
     }
 }
 
+fn normalize_contest_id(contest_id: &str) -> String {
+    canonical_id_from_http_path_param("contest", contest_id)
+}
+
+fn normalize_venue_id(venue_id: &str) -> String {
+    canonical_id_from_http_path_param("venue", venue_id)
+}
+
+async fn search_contests_handler(
+    query: web::Query<std::collections::HashMap<String, String>>,
+    repo: web::Data<ContestRepositoryImpl>,
+    db: web::Data<crate::db::Db>,
+) -> HttpResponse {
+    let q = query.get("q").map(String::as_str).unwrap_or("");
+    let limit = query
+        .get("limit")
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(20);
+    match repo.admin_search_contests(db.get_ref(), q, limit).await {
+        Ok(contests) => HttpResponse::Ok().json(json!({ "contests": contests })),
+        Err(e) => HttpResponse::InternalServerError().json(json!({ "error": e })),
+    }
+}
+
+async fn get_contest_handler(
+    path: web::Path<String>,
+    repo: web::Data<ContestRepositoryImpl>,
+) -> HttpResponse {
+    let contest_id = normalize_contest_id(&path.into_inner());
+    match repo.find_details_by_id(&contest_id).await {
+        Some(contest) => HttpResponse::Ok().json(contest),
+        None => HttpResponse::NotFound().json(json!({ "error": "Contest not found" })),
+    }
+}
+
+async fn update_contest_handler(
+    path: web::Path<String>,
+    body: web::Json<AdminUpdateContestRequest>,
+    repo: web::Data<ContestRepositoryImpl>,
+) -> HttpResponse {
+    if let Err(e) = body.validate() {
+        return HttpResponse::BadRequest().json(json!({ "error": e.to_string() }));
+    }
+    let contest_id = normalize_contest_id(&path.into_inner());
+    match repo
+        .admin_update_contest_info(&contest_id, body.into_inner())
+        .await
+    {
+        Ok(contest) => {
+            log::info!("Admin updated contest {}", contest_id);
+            HttpResponse::Ok().json(contest)
+        }
+        Err(e) if e.contains("not found") => {
+            HttpResponse::NotFound().json(json!({ "error": e }))
+        }
+        Err(e) if e.starts_with("validation_failed") => {
+            HttpResponse::BadRequest().json(json!({ "error": e }))
+        }
+        Err(e) => HttpResponse::InternalServerError().json(json!({ "error": e })),
+    }
+}
+
+async fn search_venues_handler(
+    query: web::Query<std::collections::HashMap<String, String>>,
+    repo: web::Data<VenueRepositoryImpl>,
+) -> HttpResponse {
+    let q = query.get("q").map(String::as_str).unwrap_or("").trim();
+    let limit = query
+        .get("limit")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(20)
+        .clamp(1, 100);
+    let venues = if q.is_empty() {
+        repo.find_all().await
+    } else {
+        repo.search(q)
+            .await
+            .into_iter()
+            .filter(|v| v.source == VenueSource::Database && !v.id.is_empty())
+            .collect()
+    };
+    let out: Vec<VenueDto> = venues
+        .into_iter()
+        .take(limit)
+        .map(|v| VenueDto::from(&v))
+        .collect();
+    HttpResponse::Ok().json(json!({ "venues": out }))
+}
+
+async fn get_venue_handler(
+    path: web::Path<String>,
+    repo: web::Data<VenueRepositoryImpl>,
+) -> HttpResponse {
+    let venue_id = normalize_venue_id(&path.into_inner());
+    match repo.find_by_id(&venue_id).await {
+        Some(venue) => HttpResponse::Ok().json(VenueDto::from(&venue)),
+        None => HttpResponse::NotFound().json(json!({ "error": "Venue not found" })),
+    }
+}
+
+async fn update_venue_handler(
+    path: web::Path<String>,
+    body: web::Json<VenueDto>,
+    repo: web::Data<VenueRepositoryImpl>,
+) -> HttpResponse {
+    if let Err(e) = body.validate() {
+        return HttpResponse::BadRequest().json(json!({
+            "error": "validation_failed",
+            "details": e.to_string(),
+        }));
+    }
+    let venue_id = normalize_venue_id(&path.into_inner());
+    let usecase = VenueUseCaseImpl {
+        repo: repo.get_ref().clone(),
+    };
+    match usecase.update_venue(&venue_id, body.into_inner()).await {
+        Ok(venue) => {
+            log::info!("Admin updated venue {}", venue_id);
+            HttpResponse::Ok().json(VenueDto::from(&venue))
+        }
+        Err(e) if e.contains("not found") => {
+            HttpResponse::NotFound().json(json!({ "error": e }))
+        }
+        Err(e) => HttpResponse::BadRequest().json(json!({ "error": e })),
+    }
+}
+
 async fn enqueue_smoke_handler(
     redis: web::Data<redis::Client>,
     req: actix_web::HttpRequest,
@@ -228,6 +362,9 @@ pub fn configure_routes(
     redis_client: std::sync::Arc<redis::Client>,
     prefix: &str,
     player_repo: std::sync::Arc<PlayerRepositoryImpl>,
+    contest_repo: web::Data<ContestRepositoryImpl>,
+    venue_repo: web::Data<VenueRepositoryImpl>,
+    db: web::Data<crate::db::Db>,
 ) {
     let scope_path = if prefix.is_empty() {
         "/admin".to_string()
@@ -242,6 +379,9 @@ pub fn configure_routes(
         web::scope(&scope_path)
             .app_data(repo_data)
             .app_data(redis_data)
+            .app_data(contest_repo)
+            .app_data(venue_repo)
+            .app_data(db)
             .wrap(AdminAuthMiddleware {
                 redis: redis_client.clone(),
                 player_repo,
@@ -273,6 +413,12 @@ pub fn configure_routes(
             .route("/users/{player_id:.*}", web::get().to(get_user_handler))
             .route("/users/{player_id:.*}", web::put().to(update_user_handler))
             .route("/users/{player_id:.*}", web::delete().to(delete_user_handler))
+            .route("/contests/search", web::get().to(search_contests_handler))
+            .route("/contests/{contest_id:.*}", web::get().to(get_contest_handler))
+            .route("/contests/{contest_id:.*}", web::put().to(update_contest_handler))
+            .route("/venues/search", web::get().to(search_venues_handler))
+            .route("/venues/{venue_id:.*}", web::get().to(get_venue_handler))
+            .route("/venues/{venue_id:.*}", web::put().to(update_venue_handler))
             .route("/playwright/smoke", web::post().to(enqueue_smoke_handler)),
     );
 }

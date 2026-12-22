@@ -14,6 +14,7 @@ pub mod models {
 }
 
 pub mod dto {
+    pub mod admin;
     pub mod analytics;
     pub mod auth;
     pub mod client_sync;

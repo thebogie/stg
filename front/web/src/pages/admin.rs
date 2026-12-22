@@ -5,6 +5,8 @@ use crate::api::utils::authenticated_get;
 use crate::api::utils::authenticated_post;
 use crate::api::utils::authenticated_put;
 use crate::api::version::{get_version_info, VersionInfo};
+use crate::components::admin_contest_management::AdminContestManagement;
+use crate::components::admin_venue_management::AdminVenueManagement;
 use crate::components::common::toast::{Toast, ToastContext, ToastType};
 use crate::components::scheduler_monitor::SchedulerMonitor;
 use gloo_timers::callback::Interval;
@@ -23,6 +25,7 @@ enum AdminTab {
     Ratings,
     System,
     Users,
+    Venues,
 }
 
 #[function_component(AdminPage)]
@@ -988,6 +991,16 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
                     >
                         {"👥 Users"}
                     </button>
+                    <button
+                        class={classes!(
+                            "flex-none", "sm:flex-1", "px-4", "py-3", "text-sm", "font-medium", "rounded-md",
+                            "transition-all", "duration-200", "whitespace-nowrap",
+                            if *current_tab == AdminTab::Venues { "bg-yellow-500 text-yellow-950 shadow-sm" } else { "text-gray-600 hover:text-gray-900 hover:bg-gray-50" }
+                        )}
+                        onclick={on_tab_click.clone().reform(|_| AdminTab::Venues)}
+                    >
+                        {"📍 Venues"}
+                    </button>
                 </div>
 
                 // Tab Content
@@ -1059,6 +1072,7 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
                         },
 
                         AdminTab::Contests => html! {
+                            <>
                             <div class="contests-moderation-section">
                                 <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4">
                                     <div>
@@ -1281,6 +1295,8 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
                                     </div>
                                 }
                             </div>
+                            <AdminContestManagement />
+                            </>
                         },
 
                         AdminTab::Ratings => html! {
@@ -1850,6 +1866,10 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
                                 }
                             </div>
                         },
+
+                        AdminTab::Venues => html! {
+                            <AdminVenueManagement />
+                        },
                     }}
                 </div>
             </div>
@@ -1929,16 +1949,19 @@ mod tests {
         let ratings_tab = AdminTab::Ratings;
         let system_tab = AdminTab::System;
         let users_tab = AdminTab::Users;
+        let venues_tab = AdminTab::Venues;
 
         // Test that all tabs are different
         assert_ne!(dashboard_tab, contests_tab);
         assert_ne!(dashboard_tab, ratings_tab);
         assert_ne!(dashboard_tab, system_tab);
         assert_ne!(dashboard_tab, users_tab);
+        assert_ne!(dashboard_tab, venues_tab);
         assert_ne!(contests_tab, ratings_tab);
         assert_ne!(ratings_tab, system_tab);
         assert_ne!(ratings_tab, users_tab);
         assert_ne!(system_tab, users_tab);
+        assert_ne!(users_tab, venues_tab);
 
         // Test that tabs can be cloned
         let cloned_dashboard = dashboard_tab.clone();

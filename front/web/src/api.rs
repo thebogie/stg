@@ -1,4 +1,5 @@
 // Re-export all API modules
+pub mod admin;
 pub mod auth;
 pub mod ai;
 pub mod cache;

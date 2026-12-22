@@ -206,7 +206,8 @@ backup_surreal() {
 
   for db in system "$SURREAL_DB"; do
     echo "==> Exporting database '$db'"
-    docker run --rm --network host \
+    # Image runs as nonroot; bind-mounted backup dirs are not writable by that user.
+    docker run --rm --network host --user 0:0 \
       -v "$dest:/backup" \
       surrealdb/surrealdb:v3 \
       export \

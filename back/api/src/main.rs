@@ -641,6 +641,9 @@ async fn main() -> std::io::Result<()> {
                     std::sync::Arc::new(redis_data.get_ref().clone()),
                     "/api",
                     player_repo_arc.clone(),
+                    contest_repo.clone(),
+                    venue_repo.clone(),
+                    db_data.clone(),
                 );
             })
             .configure(|cfg| {
@@ -659,6 +662,9 @@ async fn main() -> std::io::Result<()> {
                     std::sync::Arc::new(redis_data.get_ref().clone()),
                     "",
                     player_repo_arc.clone(),
+                    contest_repo.clone(),
+                    venue_repo.clone(),
+                    db_data.clone(),
                 );
             })
     })

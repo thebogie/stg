@@ -1,3 +1,5 @@
+pub mod admin_contest_management;
+pub mod admin_venue_management;
 pub mod config_loader;
 pub mod nav;
 pub mod auth {

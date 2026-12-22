@@ -66,6 +66,9 @@ async fn admin_can_update_player_and_reset_password() -> Result<()> {
                     app_data.redis_arc.clone(),
                     "/api",
                     app_data.player_repo_arc.clone(),
+                    app_data.contest_repo.clone(),
+                    app_data.venue_repo.clone(),
+                    app_data.db.clone(),
                 );
             }),
     )
@@ -219,6 +222,9 @@ async fn non_admin_cannot_update_players() -> Result<()> {
                     app_data.redis_arc.clone(),
                     "/api",
                     app_data.player_repo_arc.clone(),
+                    app_data.contest_repo.clone(),
+                    app_data.venue_repo.clone(),
+                    app_data.db.clone(),
                 );
             }),
     )
@@ -281,6 +287,9 @@ async fn admin_can_create_and_delete_player() -> Result<()> {
                     app_data.redis_arc.clone(),
                     "/api",
                     app_data.player_repo_arc.clone(),
+                    app_data.contest_repo.clone(),
+                    app_data.venue_repo.clone(),
+                    app_data.db.clone(),
                 );
             }),
     )
@@ -382,6 +391,9 @@ async fn admin_deactivate_blocks_login() -> Result<()> {
                     app_data.redis_arc.clone(),
                     "/api",
                     app_data.player_repo_arc.clone(),
+                    app_data.contest_repo.clone(),
+                    app_data.venue_repo.clone(),
+                    app_data.db.clone(),
                 );
             }),
     )
