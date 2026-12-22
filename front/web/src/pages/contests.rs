@@ -10,6 +10,7 @@ use crate::Route;
 use chrono::DateTime;
 use gloo_storage::{SessionStorage, Storage};
 use gloo_timers::callback::Timeout;
+use shared::dto::contest::{effective_duration_minutes, format_duration_minutes};
 use shared::dto::player::PlayerDto;
 use shared::{GameDto, VenueDto};
 use std::rc::Rc;
@@ -686,6 +687,22 @@ pub fn contests(props: &ContestsProps) -> Html {
         }
     };
 
+    let contest_duration_label = |contest: &crate::api::contests::ContestSearchItem| {
+        let start = DateTime::parse_from_rfc3339(&contest.start).ok();
+        let stop = DateTime::parse_from_rfc3339(&contest.stop).ok();
+        match (start, stop) {
+            (Some(start), Some(stop)) => format_duration_minutes(effective_duration_minutes(
+                contest.duration_minutes,
+                start,
+                stop,
+            )),
+            _ => contest
+                .duration_minutes
+                .map(format_duration_minutes)
+                .unwrap_or_else(|| "Unknown".to_string()),
+        }
+    };
+
     // Extract values for use in HTML
     let current_page = search_state.page;
     let current_page_size = search_state.page_size;
@@ -1283,6 +1300,7 @@ pub fn contests(props: &ContestsProps) -> Html {
                                                     } else { "" }}
                                                 </button>
                                             </th>
+                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{"Duration"}</th>
                                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{"Venue"}</th>
                                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider min-w-0">{"Games"}</th>
                                         </tr>
@@ -1323,6 +1341,9 @@ pub fn contests(props: &ContestsProps) -> Html {
                                                     <div class="text-xs text-gray-600">
                                                         {format_time(&contest.stop, &contest.venue)}
                                                     </div>
+                                                </td>
+                                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                                    {contest_duration_label(contest)}
                                                 </td>
                                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                                     {if let Some(venue) = &contest.venue {

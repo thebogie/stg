@@ -12,7 +12,9 @@ use crate::venue::repository::VenueRepositoryImpl;
 use crate::venue::usecase::{VenueUseCase, VenueUseCaseImpl};
 use argon2::{Argon2, PasswordHasher};
 use async_trait::async_trait;
-use shared::dto::contest::{outcome_score_from_json, ContestDto, OutcomeDto};
+use shared::dto::contest::{
+    effective_duration_minutes, outcome_score_from_json, ContestDto, OutcomeDto,
+};
 use shared::dto::game::GameDto;
 use shared::dto::venue::VenueDto;
 use shared::models::contest::Contest;
@@ -34,6 +36,26 @@ fn strings_to_thing_array(ids: &[String]) -> Vec<surrealdb::types::RecordId> {
             Some(surrealdb::types::RecordId::new(tb.trim(), key))
         })
         .collect()
+}
+
+fn parse_duration_minutes(v: &serde_json::Value) -> Option<i32> {
+    let raw = v.get("duration_minutes")?;
+    if raw.is_null() {
+        return None;
+    }
+    raw.as_i64()
+        .or_else(|| raw.as_u64().map(|n| n as i64))
+        .or_else(|| raw.as_f64().map(|n| n as i64))
+        .and_then(|n| i32::try_from(n).ok())
+        .filter(|n| *n > 0)
+}
+
+fn stored_or_elapsed_duration(
+    stored: Option<i32>,
+    start: chrono::DateTime<chrono::FixedOffset>,
+    stop: chrono::DateTime<chrono::FixedOffset>,
+) -> i32 {
+    effective_duration_minutes(stored, start, stop)
 }
 
 pub struct ContestRepositoryImpl {
@@ -427,6 +449,7 @@ impl ContestRepository for ContestRepositoryImpl {
             name: contest_dto.name.clone(),
             start: contest_dto.start.into(),
             stop: contest_dto.stop.into(),
+            duration_minutes: Some(contest_dto.play_minutes()),
             creator_id: creator_id.clone(),
             created_at: chrono::Utc::now(),
             moderation_status: shared::models::contest_moderation::moderation_status::PENDING
@@ -445,6 +468,9 @@ impl ContestRepository for ContestRepositoryImpl {
         let start_rfc = contest.start.to_rfc3339();
         let stop_rfc = contest.stop.to_rfc3339();
         let created_at_rfc = contest.created_at.to_rfc3339();
+        let duration_minutes = contest.duration_minutes.unwrap_or_else(|| {
+            stored_or_elapsed_duration(None, contest.start.into(), contest.stop.into())
+        });
         // Schema expects creator_id as record<player>; pass as type::record so SurrealDB accepts it.
         let creator_key = record_id_to_key(contest.creator_id.as_str(), "player");
         if creator_key.is_empty() {
@@ -456,6 +482,7 @@ impl ContestRepository for ContestRepositoryImpl {
              name: $name,\
              start: type::datetime($start),\
              stop: type::datetime($stop),\
+             duration_minutes: $duration_minutes,\
              creator_id: type::record('player', $creator_key),\
              created_at: type::datetime($created_at),\
              moderation_status: 'pending'\
@@ -469,6 +496,7 @@ impl ContestRepository for ContestRepositoryImpl {
             .bind(("name", contest.name.clone()))
             .bind(("start", start_rfc))
             .bind(("stop", stop_rfc))
+            .bind(("duration_minutes", duration_minutes))
             .bind(("creator_key", creator_key))
             .bind(("created_at", created_at_rfc))
             .await
@@ -490,6 +518,7 @@ impl ContestRepository for ContestRepositoryImpl {
             name: contest.name,
             start: contest.start,
             stop: contest.stop,
+            duration_minutes: contest.duration_minutes,
             creator_id: contest.creator_id,
             created_at: contest.created_at,
             moderation_status: contest.moderation_status,
@@ -769,6 +798,7 @@ impl ContestRepository for ContestRepositoryImpl {
             name: created_contest.name.clone(),
             start: created_contest.start.into(),
             stop: created_contest.stop.into(),
+            duration_minutes: created_contest.duration_minutes,
             venue: venue_dto,
             games: game_dtos,
             outcomes: processed_outcomes,
@@ -812,14 +842,16 @@ impl ContestRepository for ContestRepositoryImpl {
             contest_dto.name = generate_contest_name(&game_names, contest_dto.start, tz);
         }
         let update_sql = self.query_with_scope(
-            "UPDATE type::record('contest', $key) SET name = $name, start = type::datetime($start), stop = type::datetime($stop)",
+            "UPDATE type::record('contest', $key) SET name = $name, start = type::datetime($start), stop = type::datetime($stop), duration_minutes = $duration_minutes",
         );
+        let duration_minutes = contest_dto.play_minutes();
         self.db
             .query(&update_sql)
             .bind(("key", key.clone()))
             .bind(("name", contest_dto.name.clone()))
             .bind(("start", contest_dto.start.to_rfc3339()))
             .bind(("stop", contest_dto.stop.to_rfc3339()))
+            .bind(("duration_minutes", duration_minutes))
             .await
             .map_err(|e| format!("Failed to update contest: {}", e))?;
 
@@ -877,6 +909,7 @@ impl ContestRepository for ContestRepositoryImpl {
                             .to_string(),
                         start: parse_dt(&v, "start").into(),
                         stop: parse_dt(&v, "stop").into(),
+                        duration_minutes: parse_duration_minutes(&v),
                         creator_id: v
                             .get("creator_id")
                             .and_then(|x| x.as_str())
@@ -938,6 +971,7 @@ impl ContestRepository for ContestRepositoryImpl {
                 .to_string(),
             start: parse_dt(&v, "start").into(),
             stop: parse_dt(&v, "stop").into(),
+            duration_minutes: parse_duration_minutes(&v),
             creator_id: v
                 .get("creator_id")
                 .and_then(|x| x.as_str())
@@ -984,7 +1018,12 @@ impl ContestRepository for ContestRepositoryImpl {
             return Err("Invalid contest id".to_string());
         }
         let update_sql = self.query_with_scope(
-            "UPDATE type::record('contest', $key) SET name = $name, start = type::datetime($start), stop = type::datetime($stop)",
+            "UPDATE type::record('contest', $key) SET name = $name, start = type::datetime($start), stop = type::datetime($stop), duration_minutes = $duration_minutes",
+        );
+        let duration_minutes = stored_or_elapsed_duration(
+            contest.duration_minutes,
+            contest.start.into(),
+            contest.stop.into(),
         );
         self.db
             .query(&update_sql)
@@ -992,6 +1031,7 @@ impl ContestRepository for ContestRepositoryImpl {
             .bind(("name", contest.name.clone()))
             .bind(("start", contest.start.to_rfc3339()))
             .bind(("stop", contest.stop.to_rfc3339()))
+            .bind(("duration_minutes", duration_minutes))
             .await
             .map_err(|e| format!("Failed to update contest: {}", e))?;
         Ok(contest)
@@ -1333,6 +1373,11 @@ impl ContestRepositoryImpl {
             name: existing.name,
             start: existing.start.into(),
             stop: existing.stop.into(),
+            duration_minutes: existing.duration_minutes.or(Some(stored_or_elapsed_duration(
+                None,
+                existing.start.into(),
+                existing.stop.into(),
+            ))),
             venue: VenueDto::from(&venue),
             games: processed_games.iter().map(GameDto::from).collect(),
             outcomes: processed_outcomes,
@@ -1638,6 +1683,11 @@ impl ContestRepositoryImpl {
             name,
             start,
             stop,
+            duration_minutes: Some(stored_or_elapsed_duration(
+                parse_duration_minutes(&contest_data),
+                start,
+                stop,
+            )),
             venue: venue_dto,
             games,
             outcomes,
@@ -2037,6 +2087,11 @@ impl ContestRepositoryImpl {
             name,
             start,
             stop,
+            duration_minutes: Some(stored_or_elapsed_duration(
+                parse_duration_minutes(&contest_data),
+                start,
+                stop,
+            )),
             venue: venue_dto,
             games,
             outcomes,
@@ -2277,6 +2332,7 @@ impl ContestRepositoryImpl {
                                 "name": dto.name,
                                 "start": dto.start,
                                 "stop": dto.stop,
+                                "duration_minutes": dto.play_minutes(),
                                 "venue": dto.venue,
                                 "games": dto.games,
                                 "outcomes": dto.outcomes
@@ -2294,6 +2350,7 @@ impl ContestRepositoryImpl {
                                 "name": name,
                                 "start": row.get("start").cloned().unwrap_or(serde_json::Value::Null),
                                 "stop": row.get("stop").cloned().unwrap_or(serde_json::Value::Null),
+                                "duration_minutes": parse_duration_minutes(row),
                                 "venue": serde_json::json!({}),
                                 "games": [],
                                 "outcomes": []
@@ -2546,6 +2603,7 @@ impl ContestRepositoryImpl {
                         "name": dto.name,
                         "start": dto.start,
                         "stop": dto.stop,
+                        "duration_minutes": dto.play_minutes(),
                         "venue": dto.venue,
                         "games": dto.games,
                         "outcomes": dto.outcomes,

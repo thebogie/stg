@@ -23,10 +23,31 @@ use chrono::Timelike;
 use shared::dto::analytics::{
     GamePerformanceDetailDto, GamePerformanceOpponentDto, GamePerformanceVenueDto,
 };
+use shared::dto::contest::effective_duration_minutes;
 use shared::dto::analytics::{GamePerformanceDto, PerformanceTrendDto, PlayerOpponentDto};
 use shared::{dto::analytics::TimePeriod, models::analytics::*, Result, SharedError};
 use std::collections::HashMap;
 use surrealdb::types::SurrealValue;
+
+fn contest_play_minutes_from_json(row: &serde_json::Value) -> i32 {
+    let stored = row.get("duration_minutes").and_then(|v| {
+        v.as_i64()
+            .or_else(|| v.as_u64().map(|n| n as i64))
+            .and_then(|n| i32::try_from(n).ok())
+    });
+    let start = row
+        .get("start")
+        .and_then(|v| v.as_str())
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
+    let stop = row
+        .get("stop")
+        .and_then(|v| v.as_str())
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
+    match (start, stop) {
+        (Some(start), Some(stop)) => effective_duration_minutes(stored, start, stop),
+        _ => stored.unwrap_or(0),
+    }
+}
 
 type GamePerformanceAggMap = HashMap<
     String,
@@ -2362,7 +2383,7 @@ impl AnalyticsRepository {
         if exist.is_empty() {
             return Ok(None);
         }
-        let sql = r#"SELECT string::concat(id) AS contest_id, (SELECT count() FROM resulted_in WHERE `in` = $record_id) AS participant_count, (SELECT count() FROM resulted_in WHERE `in` = $record_id AND place > 0) AS completion_count FROM contest WHERE id = $record_id"#;
+        let sql = r#"SELECT string::concat(id) AS contest_id, start, stop, duration_minutes, (SELECT count() FROM resulted_in WHERE `in` = $record_id) AS participant_count, (SELECT count() FROM resulted_in WHERE `in` = $record_id AND place > 0) AS completion_count FROM contest WHERE id = $record_id"#;
         let mut res = self
             .db
             .query(sql)
@@ -2400,7 +2421,7 @@ impl AnalyticsRepository {
             completion_count,
             completion_rate,
             average_placement: 0.0,
-            duration_minutes: 0,
+            duration_minutes: contest_play_minutes_from_json(&row),
             most_popular_game: None,
             most_popular_game_id: None,
             difficulty_rating: 5.0,
@@ -2674,9 +2695,10 @@ impl AnalyticsRepository {
             id: Option<String>,
             name: Option<String>,
             start: Option<String>,
+            stop: Option<String>,
             duration_minutes: Option<i32>,
         }
-        let sql = "SELECT string::concat(id) AS id, name, start, duration_minutes FROM contest ORDER BY start DESC LIMIT $limit";
+        let sql = "SELECT string::concat(id) AS id, name, start, stop, duration_minutes FROM contest ORDER BY start DESC LIMIT $limit";
         let mut res = self
             .db
             .query(sql)
@@ -2822,7 +2844,20 @@ impl AnalyticsRepository {
                 completion_count,
                 completion_rate,
                 average_placement,
-                duration_minutes: c.duration_minutes.unwrap_or(0),
+                duration_minutes: {
+                    let start = c.start.as_deref().and_then(|s| {
+                        chrono::DateTime::parse_from_rfc3339(s).ok()
+                    });
+                    let stop = c.stop.as_deref().and_then(|s| {
+                        chrono::DateTime::parse_from_rfc3339(s).ok()
+                    });
+                    match (start, stop) {
+                        (Some(start), Some(stop)) => {
+                            effective_duration_minutes(c.duration_minutes, start, stop)
+                        }
+                        _ => c.duration_minutes.unwrap_or(0),
+                    }
+                },
                 most_popular_game,
                 most_popular_game_id,
                 difficulty_rating: difficulty,
@@ -4883,7 +4918,7 @@ impl AnalyticsRepository {
             .take(0)
             .map_err(|e| SharedError::Database(e.to_string()))?;
         let contest_start_sql =
-            "SELECT string::concat(id) AS contest_id, start FROM contest WHERE id INSIDE $ids";
+            "SELECT string::concat(id) AS contest_id, start, stop, duration_minutes FROM contest WHERE id INSIDE $ids";
         let mut res_start = self
             .db
             .query(contest_start_sql)
@@ -4893,15 +4928,14 @@ impl AnalyticsRepository {
         let start_rows: Vec<serde_json::Value> = res_start
             .take(0)
             .map_err(|e| SharedError::Database(e.to_string()))?;
-        let contest_start_by_id: std::collections::HashMap<String, String> = start_rows
+        let contest_by_id: std::collections::HashMap<String, serde_json::Value> = start_rows
             .into_iter()
             .filter_map(|v| {
                 let id = v
                     .get("contest_id")
                     .and_then(|x| x.as_str())
                     .map(|s| s.replace('/', ":"))?;
-                let start = v.get("start").and_then(|x| x.as_str()).map(String::from)?;
-                Some((id, start))
+                Some((id, v))
             })
             .collect();
         let player_count = ri_rows.len().max(1);
@@ -4909,8 +4943,9 @@ impl AnalyticsRepository {
             .into_iter()
             .filter_map(|r| {
                 let contest_id = r.contest_id?.replace('/', ":");
-                let start = contest_start_by_id.get(&contest_id).cloned()?;
-                let played_at = chrono::DateTime::parse_from_rfc3339(&start)
+                let contest = contest_by_id.get(&contest_id)?;
+                let start = contest.get("start").and_then(|x| x.as_str())?;
+                let played_at = chrono::DateTime::parse_from_rfc3339(start)
                     .ok()
                     .map(|d| d.with_timezone(&chrono::FixedOffset::east_opt(0).unwrap()))
                     .unwrap_or_else(|| {
@@ -4920,7 +4955,7 @@ impl AnalyticsRepository {
                     player_id: r.player_id.unwrap_or_default(),
                     player_count: player_count as i32,
                     won: r.place.unwrap_or(0) == 1,
-                    duration_minutes: 0,
+                    duration_minutes: contest_play_minutes_from_json(contest),
                     played_at,
                 })
             })
@@ -4964,7 +4999,7 @@ impl AnalyticsRepository {
                             .into_iter()
                             .collect();
                         if !contest_ids_colon.is_empty() {
-                            let contest_sql = "SELECT string::concat(id) AS contest_id, start FROM contest WHERE id INSIDE $ids ORDER BY start DESC";
+                            let contest_sql = "SELECT string::concat(id) AS contest_id, start, stop, duration_minutes FROM contest WHERE id INSIDE $ids ORDER BY start DESC";
                             if let Ok(mut res_contest) = self
                                 .db
                                 .query(contest_sql)
@@ -5000,7 +5035,7 @@ impl AnalyticsRepository {
                                             participant_ids: Vec::new(),
                                             participant_count: 0,
                                             game_ids: Vec::new(),
-                                            duration_minutes: 0,
+                                            duration_minutes: contest_play_minutes_from_json(&v),
                                             contest_date,
                                         }
                                     })
@@ -5039,7 +5074,7 @@ impl AnalyticsRepository {
         if contest_ids_colon.is_empty() {
             return Ok(Vec::new());
         }
-        let contest_sql = "SELECT string::concat(id) AS contest_id, start FROM contest WHERE id INSIDE $ids ORDER BY start DESC";
+        let contest_sql = "SELECT string::concat(id) AS contest_id, start, stop, duration_minutes FROM contest WHERE id INSIDE $ids ORDER BY start DESC";
         let mut res_contest = self
             .db
             .query(contest_sql)
@@ -5070,7 +5105,7 @@ impl AnalyticsRepository {
                     participant_ids: Vec::new(),
                     participant_count: 0,
                     game_ids: Vec::new(),
-                    duration_minutes: 0,
+                    duration_minutes: contest_play_minutes_from_json(&v),
                     contest_date,
                 }
             })

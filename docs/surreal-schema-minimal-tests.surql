@@ -52,6 +52,7 @@ DEFINE TABLE IF NOT EXISTS contest SCHEMAFULL;
 DEFINE FIELD IF NOT EXISTS name ON contest TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS start ON contest TYPE option<datetime>;
 DEFINE FIELD IF NOT EXISTS stop ON contest TYPE option<datetime>;
+DEFINE FIELD IF NOT EXISTS duration_minutes ON contest TYPE option<int>;
 DEFINE FIELD IF NOT EXISTS creator_id ON contest TYPE option<record<player>>;
 DEFINE FIELD IF NOT EXISTS created_at ON contest TYPE option<datetime>;
 DEFINE FIELD IF NOT EXISTS moderation_status ON contest TYPE option<string>;

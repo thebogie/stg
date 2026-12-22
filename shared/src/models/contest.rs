@@ -32,6 +32,10 @@ pub struct Contest {
     /// Contest end time (UTC; stored as Utc for SurrealDB)
     pub stop: DateTime<Utc>,
 
+    /// Play time in minutes. `None` on legacy rows; readers derive elapsed `stop - start`.
+    #[serde(default)]
+    pub duration_minutes: Option<i32>,
+
     /// ID of the player who created this contest
     pub creator_id: String,
 
@@ -77,6 +81,7 @@ impl Contest {
             rev,
             start: start.with_timezone(&Utc),
             stop: stop.with_timezone(&Utc),
+            duration_minutes: None,
             name,
             creator_id,
             created_at: created_at.with_timezone(&Utc),
@@ -116,6 +121,7 @@ mod tests {
             stop: DateTime::parse_from_rfc3339("2023-07-15T16:00:00Z")
                 .unwrap()
                 .with_timezone(&Utc),
+            duration_minutes: None,
             creator_id: "player/test-creator".to_string(),
             created_at: DateTime::parse_from_rfc3339("2023-07-15T10:00:00Z")
                 .unwrap()
@@ -198,6 +204,7 @@ mod tests {
             stop: DateTime::parse_from_rfc3339("2023-07-15T16:00:00-05:00")
                 .unwrap()
                 .with_timezone(&Utc),
+            duration_minutes: None,
             creator_id: "player/test-creator".to_string(),
             created_at: DateTime::parse_from_rfc3339("2023-07-15T10:00:00Z")
                 .unwrap()

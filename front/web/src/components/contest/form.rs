@@ -1,5 +1,8 @@
 use crate::flatpickr::{fp_destroy_all, fp_init, fp_set_value};
-use shared::dto::{contest::OutcomeDto, game::GameDto, venue::VenueDto};
+use shared::dto::contest::{
+    elapsed_minutes_between, format_duration_minutes, OutcomeDto,
+};
+use shared::dto::{game::GameDto, venue::VenueDto};
 use wasm_bindgen::prelude::*;
 use yew::prelude::*;
 
@@ -23,12 +26,14 @@ extern "C" {
 pub struct ContestFormProps {
     pub start: chrono::DateTime<chrono::FixedOffset>,
     pub stop: chrono::DateTime<chrono::FixedOffset>,
+    pub duration_minutes: i32,
     pub timezone: String,
     pub venue: Option<VenueDto>,
     pub games: Vec<GameDto>,
     pub outcomes: Vec<OutcomeDto>,
     pub on_start_change: Callback<chrono::DateTime<chrono::FixedOffset>>,
     pub on_stop_change: Callback<chrono::DateTime<chrono::FixedOffset>>,
+    pub on_duration_change: Callback<i32>,
     pub on_venue_select: Callback<VenueDto>,
     pub on_venue_clear: Callback<()>,
     pub on_games_change: Callback<Vec<GameDto>>,
@@ -439,6 +444,7 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
         outcomes_missing,
         invalid_outcome_indices,
         stop_before_start,
+        duration_invalid,
     ) = {
         let venue_missing = props.venue.is_none();
         let venue_invalid_id = props.venue.as_ref().is_some_and(|venue| {
@@ -474,6 +480,9 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
             })
             .collect();
         let stop_before_start = props.stop <= props.start;
+        let elapsed = elapsed_minutes_between(props.start, props.stop);
+        let duration_invalid = props.duration_minutes <= 0
+            || (!stop_before_start && props.duration_minutes > elapsed);
 
         (
             venue_missing,
@@ -483,6 +492,7 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
             outcomes_missing,
             invalid_outcome_indices,
             stop_before_start,
+            duration_invalid,
         )
     };
     let is_form_valid = !venue_missing
@@ -491,7 +501,8 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
         && invalid_game_indices.is_empty()
         && !outcomes_missing
         && invalid_outcome_indices.is_empty()
-        && !stop_before_start;
+        && !stop_before_start
+        && !duration_invalid;
 
     let on_submit = {
         let props = props.clone();
@@ -599,6 +610,66 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
                             {"End date/time must be after start date/time."}
                         </p>
                     }
+
+                    <div class="mt-4 sm:mt-6 space-y-2">
+                        <label class="block text-sm font-medium text-gray-700">
+                            {"Play time"}
+                        </label>
+                        <p class="text-xs text-gray-500">
+                            {format!(
+                                "Elapsed from start to end: {}. Play time defaults to that window; change it if the table paused.",
+                                format_duration_minutes(elapsed_minutes_between(props.start, props.stop))
+                            )}
+                        </p>
+                        <div class="grid grid-cols-2 gap-3 sm:max-w-sm">
+                            <div>
+                                <label class="block text-xs text-gray-500 mb-1">{"Hours"}</label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    disabled={props.locked || props.venue.is_none()}
+                                    value={(props.duration_minutes.max(0) / 60).to_string()}
+                                    oninput={{
+                                        let on_duration_change = props.on_duration_change.clone();
+                                        let current = props.duration_minutes.max(0);
+                                        Callback::from(move |e: InputEvent| {
+                                            let input: web_sys::HtmlInputElement = e.target_unchecked_into();
+                                            let hours = input.value().parse::<i32>().unwrap_or(0).max(0);
+                                            let minutes = current % 60;
+                                            on_duration_change.emit(hours * 60 + minutes);
+                                        })
+                                    }}
+                                    class="w-full px-3 py-2.5 sm:py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 min-h-[48px] text-base sm:text-sm"
+                                />
+                            </div>
+                            <div>
+                                <label class="block text-xs text-gray-500 mb-1">{"Minutes"}</label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    max="59"
+                                    disabled={props.locked || props.venue.is_none()}
+                                    value={(props.duration_minutes.max(0) % 60).to_string()}
+                                    oninput={{
+                                        let on_duration_change = props.on_duration_change.clone();
+                                        let current = props.duration_minutes.max(0);
+                                        Callback::from(move |e: InputEvent| {
+                                            let input: web_sys::HtmlInputElement = e.target_unchecked_into();
+                                            let minutes = input.value().parse::<i32>().unwrap_or(0).clamp(0, 59);
+                                            let hours = current / 60;
+                                            on_duration_change.emit(hours * 60 + minutes);
+                                        })
+                                    }}
+                                    class="w-full px-3 py-2.5 sm:py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 min-h-[48px] text-base sm:text-sm"
+                                />
+                            </div>
+                        </div>
+                        if duration_invalid {
+                            <p class="text-sm text-red-600">
+                                {"Play time must be greater than 0 and no longer than the time between start and end."}
+                            </p>
+                        }
+                    </div>
 
                     // Timezone display removed per requirements; venue timezone is used implicitly
                 </div>

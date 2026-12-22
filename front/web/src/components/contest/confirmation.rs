@@ -1,5 +1,5 @@
 use shared::contest_name::default_contest_name;
-use shared::dto::contest::ContestDto;
+use shared::dto::contest::{format_duration_minutes, ContestDto};
 use yew::prelude::*;
 
 use crate::components::contest::form::parse_offset_to_seconds;
@@ -145,6 +145,7 @@ pub fn contest_confirmation(props: &ContestConfirmationProps) -> Html {
                         <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">{"Schedule"}</h3>
                         <p class="text-gray-900"><span class="text-gray-500">{"Start · "}</span>{start_display}</p>
                         <p class="text-gray-900"><span class="text-gray-500">{"End · "}</span>{stop_display}</p>
+                        <p class="text-gray-900"><span class="text-gray-500">{"Play time · "}</span>{format_duration_minutes(props.contest.play_minutes())}</p>
                     </div>
                 </div>
 

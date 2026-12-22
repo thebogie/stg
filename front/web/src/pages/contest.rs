@@ -1,4 +1,4 @@
-use shared::dto::contest::ContestDto;
+use shared::dto::contest::{elapsed_minutes_between, ContestDto};
 use yew::prelude::*;
 use yew_router::prelude::*;
 
@@ -48,16 +48,43 @@ extern "C" {
 struct ContestFormState {
     start: chrono::DateTime<chrono::FixedOffset>,
     stop: chrono::DateTime<chrono::FixedOffset>,
+    #[serde(default = "default_play_minutes")]
+    duration_minutes: i32,
+    #[serde(default)]
+    duration_overridden: bool,
     timezone: String,
     venue: Option<VenueDto>,
     games: Vec<GameDto>,
     outcomes: Vec<OutcomeDto>,
 }
 
+fn default_play_minutes() -> i32 {
+    60
+}
+
+fn elapsed_or_default(
+    start: chrono::DateTime<chrono::FixedOffset>,
+    stop: chrono::DateTime<chrono::FixedOffset>,
+) -> i32 {
+    let mins = elapsed_minutes_between(start, stop);
+    if mins > 0 {
+        mins
+    } else {
+        default_play_minutes()
+    }
+}
+
+fn sync_play_time_with_window(state: &mut ContestFormState) {
+    if !state.duration_overridden {
+        state.duration_minutes = elapsed_or_default(state.start, state.stop);
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 enum ContestFormAction {
     SetStart(chrono::DateTime<chrono::FixedOffset>),
     SetStop(chrono::DateTime<chrono::FixedOffset>),
+    SetDurationMinutes(i32),
     SetTimezone(String),
     SetVenue(Option<VenueDto>),
     /// Applies venue and contest timezone together (avoids stale reducer reads after async resolve).
@@ -73,8 +100,18 @@ enum ContestFormAction {
 fn contest_form_reducer(state: &mut ContestFormState, action: ContestFormAction) {
     log!(format!("Reducer action: {:?}", &action));
     match action {
-        ContestFormAction::SetStart(dt) => state.start = dt,
-        ContestFormAction::SetStop(dt) => state.stop = dt,
+        ContestFormAction::SetStart(dt) => {
+            state.start = dt;
+            sync_play_time_with_window(state);
+        }
+        ContestFormAction::SetStop(dt) => {
+            state.stop = dt;
+            sync_play_time_with_window(state);
+        }
+        ContestFormAction::SetDurationMinutes(mins) => {
+            state.duration_minutes = mins;
+            state.duration_overridden = true;
+        }
         ContestFormAction::SetTimezone(tz) => state.timezone = tz,
         ContestFormAction::SetVenue(v) => state.venue = v,
         ContestFormAction::SetVenueWithTimezone { venue, timezone } => {
@@ -100,6 +137,8 @@ fn contest_form_reducer(state: &mut ContestFormState, action: ContestFormAction)
             *state = ContestFormState {
                 start: now_utc - chrono::Duration::hours(1),
                 stop: now_utc,
+                duration_minutes: 60,
+                duration_overridden: false,
                 timezone: browser_timezone,
                 venue: None,
                 games: vec![],
@@ -175,6 +214,8 @@ pub fn contest() -> Html {
                 .unwrap_or_else(|_| ContestFormState {
                     start: (now_utc - chrono::Duration::hours(1)),
                     stop: now_utc,
+                    duration_minutes: 60,
+                    duration_overridden: false,
                     timezone: browser_timezone.clone(),
                     venue: None,
                     games: vec![],
@@ -184,6 +225,8 @@ pub fn contest() -> Html {
             // Always reset times to current UTC defaults on page load
             saved_state.stop = now_utc;
             saved_state.start = now_utc - chrono::Duration::hours(1);
+            saved_state.duration_minutes = 60;
+            saved_state.duration_overridden = false;
 
             // Always update the timezone to the detected browser timezone
             if saved_state.timezone != browser_timezone {
@@ -219,6 +262,8 @@ pub fn contest() -> Html {
             let minimal_state = ContestFormState {
                 start: reducer.start,
                 stop: reducer.stop,
+                duration_minutes: reducer.duration_minutes,
+                duration_overridden: reducer.duration_overridden,
                 timezone: reducer.timezone.clone(),
                 venue: None,      // Don't persist venue
                 games: vec![],    // Don't persist games
@@ -353,6 +398,12 @@ pub fn contest() -> Html {
         let reducer = reducer.clone();
         Callback::from(move |dt: chrono::DateTime<chrono::FixedOffset>| {
             reducer.dispatch(ContestFormAction::SetStop(dt));
+        })
+    };
+    let on_duration_change = {
+        let reducer = reducer.clone();
+        Callback::from(move |mins: i32| {
+            reducer.dispatch(ContestFormAction::SetDurationMinutes(mins));
         })
     };
     let on_venue_clear = {
@@ -549,6 +600,7 @@ pub fn contest() -> Html {
                     name: String::new(),
                     start: state_for_submit.start,
                     stop: state_for_submit.stop,
+                    duration_minutes: Some(state_for_submit.duration_minutes),
                     venue,
                     games: state_for_submit.games.clone(),
                     outcomes: state_for_submit.outcomes.clone(),
@@ -601,6 +653,7 @@ pub fn contest() -> Html {
                 let state = (*reducer).clone();
                 contest.start = state.start;
                 contest.stop = state.stop;
+                contest.duration_minutes = Some(state.duration_minutes);
                 contest.games = state.games.clone();
                 contest.outcomes = state.outcomes.clone();
                 if let Some(venue) = state.venue.clone() {
@@ -687,6 +740,7 @@ pub fn contest() -> Html {
                             <ContestForm
                                 start={(*reducer).start}
                                 stop={(*reducer).stop}
+                                duration_minutes={(*reducer).duration_minutes}
                                 timezone={contest_timezone_for_form(
                                     &(*reducer).venue,
                                     &(*reducer).timezone,
@@ -696,6 +750,7 @@ pub fn contest() -> Html {
                                 outcomes={(*reducer).outcomes.clone()}
                                 on_start_change={on_start_change.clone()}
                                 on_stop_change={on_stop_change.clone()}
+                                on_duration_change={on_duration_change.clone()}
                                 on_venue_select={on_venue_select.clone()}
                                 on_venue_clear={on_venue_clear.clone()}
                                 on_games_change={on_games_change.clone()}

@@ -3,6 +3,7 @@ use crate::api::contests::ContestSearchResponse;
 use crate::api::games::{find_similar_games, get_game_by_id, merge_games, update_game};
 use crate::auth::AuthContext;
 use crate::Route;
+use shared::dto::contest::{effective_duration_minutes, format_duration_minutes};
 use shared::dto::game::GameDto;
 use wasm_bindgen_futures::spawn_local;
 use yew::prelude::*;
@@ -567,6 +568,9 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
                                                         {"End Time"}
                                                     </th>
                                                     <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                                        {"Duration"}
+                                                    </th>
+                                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                                                         {"Venue"}
                                                     </th>
                                                 </tr>
@@ -592,6 +596,17 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
                                                             </td>
                                                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                                                                 {&contest.stop}
+                                                            </td>
+                                                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                                                {
+                                                                    match (
+                                                                        chrono::DateTime::parse_from_rfc3339(&contest.start),
+                                                                        chrono::DateTime::parse_from_rfc3339(&contest.stop),
+                                                                    ) {
+                                                                        (Ok(start), Ok(stop)) => format_duration_minutes(effective_duration_minutes(contest.duration_minutes, start, stop)),
+                                                                        _ => contest.duration_minutes.map(format_duration_minutes).unwrap_or_else(|| "Unknown".to_string()),
+                                                                    }
+                                                                }
                                                             </td>
                                                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                                                                 {contest.venue.as_ref().and_then(|v| v.get("display_name").or_else(|| v.get("displayName")).and_then(|v| v.as_str())).unwrap_or("Unknown Venue")}

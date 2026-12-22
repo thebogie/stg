@@ -138,6 +138,7 @@ async fn contest_create_succeeds_with_numeric_player_ids() -> Result<()> {
         name: "Legacy key contest".to_string(),
         start,
         stop,
+        duration_minutes: None,
         venue: VenueDto {
             id: venue.id.clone(),
             display_name: venue.display_name.clone(),

@@ -31,6 +31,8 @@ pub struct ContestSearchItem {
     pub name: String,
     pub start: String,
     pub stop: String,
+    #[serde(default)]
+    pub duration_minutes: Option<i32>,
     pub venue: Option<serde_json::Value>,
     pub games: Vec<serde_json::Value>,
     pub outcomes: Vec<serde_json::Value>,

@@ -230,6 +230,121 @@ async fn test_create_contest_validation_errors() -> Result<()> {
 
 #[tokio::test]
 #[serial_test::serial]
+async fn test_create_contest_multiday_and_duration_override() -> Result<()> {
+    let env = TestEnvironment::new().await?;
+    env.wait_for_ready().await?;
+    let app_data = app_setup::setup_test_app_data(&env).await?;
+
+    let app = test::init_service(
+        App::new()
+            .wrap(backend::middleware::Logger::new())
+            .wrap(backend::middleware::cors_middleware())
+            .app_data(actix_web::web::JsonConfig::default().limit(256 * 1024))
+            .app_data(app_data.redis_data.clone())
+            .app_data(app_data.db.clone())
+            .app_data(app_data.player_repo.clone())
+            .app_data(app_data.game_repo.clone())
+            .app_data(app_data.venue_repo.clone())
+            .app_data(app_data.contest_repo.clone())
+            .app_data(app_data.session_store.clone())
+            .service(
+                web::scope("/api/players")
+                    .service(backend::player::controller::register_handler_prod)
+                    .service(backend::player::controller::login_handler_prod),
+            )
+            .service(
+                web::scope("/api/contests")
+                    .wrap(backend::auth::AuthMiddleware {
+                        redis: app_data.redis_arc.clone(),
+                    })
+                    .app_data(actix_web::web::JsonConfig::default().limit(128 * 1024))
+                    .app_data(app_data.player_repo.clone())
+                    .service(backend::contest::controller::create_contest_handler)
+                    .service(backend::contest::controller::get_contest_handler),
+            ),
+    )
+    .await;
+
+    let session_id =
+        create_authenticated_user!(app, "contest_duration@example.com", "contestduration");
+
+    let start: DateTime<FixedOffset> = Utc::now().into();
+    let stop: DateTime<FixedOffset> = start + chrono::Duration::hours(28);
+
+    let contest_data = json!({
+        "name": "Overnight Contest",
+        "start": start.to_rfc3339(),
+        "stop": stop.to_rfc3339(),
+        "duration_minutes": 240,
+        "venue": {
+            "displayName": "Test Venue",
+            "formattedAddress": "123 Test St",
+            "place_id": "test_place_id",
+            "lat": 40.7128,
+            "lng": -74.0060,
+            "timezone": "America/New_York",
+            "source": "database"
+        },
+        "games": [{
+            "name": "Test Game",
+            "year_published": 2020,
+            "source": "database"
+        }],
+        "outcomes": []
+    });
+
+    let req = test::TestRequest::post()
+        .uri("/api/contests")
+        .insert_header(("Authorization", format!("Bearer {}", session_id)))
+        .set_json(&contest_data)
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert!(
+        resp.status().is_success(),
+        "Multi-day contest with play-time override should succeed, got: {}",
+        resp.status()
+    );
+    let contest: ContestDto = test::read_body_json(resp).await;
+    assert_eq!(contest.duration_minutes, Some(240));
+
+    let too_long = json!({
+        "name": "Too Long Play Time",
+        "start": start.to_rfc3339(),
+        "stop": (start + chrono::Duration::hours(2)).to_rfc3339(),
+        "duration_minutes": 180,
+        "venue": {
+            "displayName": "Test Venue",
+            "formattedAddress": "123 Test St",
+            "place_id": "test_place_id",
+            "lat": 40.7128,
+            "lng": -74.0060,
+            "timezone": "America/New_York",
+            "source": "database"
+        },
+        "games": [{
+            "name": "Test Game",
+            "year_published": 2020,
+            "source": "database"
+        }],
+        "outcomes": []
+    });
+    let req = test::TestRequest::post()
+        .uri("/api/contests")
+        .insert_header(("Authorization", format!("Bearer {}", session_id)))
+        .set_json(&too_long)
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert!(
+        resp.status().is_client_error(),
+        "Play time longer than elapsed should return 4xx, got: {}",
+        resp.status()
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+#[serial_test::serial]
 async fn test_get_contest_success() -> Result<()> {
     let env = TestEnvironment::new().await?;
     env.wait_for_ready().await?;

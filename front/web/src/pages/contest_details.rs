@@ -7,6 +7,7 @@ use crate::components::common::toast::{Toast, ToastContext, ToastType};
 use crate::Route;
 use gloo_storage::Storage;
 use serde_json::Value;
+use shared::dto::contest::{effective_duration_minutes, format_duration_minutes};
 use shared::models::contest_moderation::moderation_status;
 use yew::prelude::*;
 use yew_router::prelude::*;
@@ -69,24 +70,20 @@ fn contest_json_creator_id(contest: &Value) -> String {
 }
 
 fn format_duration(minutes: i32) -> String {
-    if minutes == 0 {
-        "Unknown".to_string()
-    } else if minutes < 60 {
-        format!("{} minutes", minutes)
-    } else {
-        let hours = minutes / 60;
-        let remaining_minutes = minutes % 60;
-        if remaining_minutes == 0 {
-            format!("{} hour{}", hours, if hours == 1 { "" } else { "s" })
-        } else {
-            format!(
-                "{} hour{} {} minute{}",
-                hours,
-                if hours == 1 { "" } else { "s" },
-                remaining_minutes,
-                if remaining_minutes == 1 { "" } else { "s" }
-            )
-        }
+    format_duration_minutes(minutes)
+}
+
+fn contest_play_minutes(contest_data: &Value) -> i32 {
+    let stored = contest_data
+        .get("duration_minutes")
+        .and_then(|v| v.as_i64())
+        .map(|n| n as i32);
+    match (
+        chrono::DateTime::parse_from_rfc3339(contest_data["start"].as_str().unwrap_or("")),
+        chrono::DateTime::parse_from_rfc3339(contest_data["stop"].as_str().unwrap_or("")),
+    ) {
+        (Ok(start), Ok(stop)) => effective_duration_minutes(stored, start, stop),
+        _ => stored.unwrap_or(0),
     }
 }
 
@@ -101,6 +98,7 @@ struct ContestData {
     name: String,
     start: String,
     stop: String,
+    duration_minutes: i32,
     venue: VenueInfo,
     games: Vec<GameInfo>,
     participants: Vec<ParticipantInfo>,
@@ -377,6 +375,7 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                                         .to_string(),
                                     start: contest_data["start"].as_str().unwrap_or("").to_string(),
                                     stop: contest_data["stop"].as_str().unwrap_or("").to_string(),
+                                    duration_minutes: contest_play_minutes(&contest_data),
                                     creator_id: contest_json_creator_id(&contest_data),
                                     creator_handle: contest_data["creator_handle"]
                                         .as_str()
@@ -511,24 +510,7 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                                         average_placement: stats_data["average_placement"]
                                             .as_f64()
                                             .unwrap_or(0.0),
-                                        duration_minutes: {
-                                            // Calculate duration from start/stop times
-                                            if let (Ok(start_time), Ok(stop_time)) = (
-                                                chrono::DateTime::parse_from_rfc3339(
-                                                    &contest_data["start"].as_str().unwrap_or(""),
-                                                ),
-                                                chrono::DateTime::parse_from_rfc3339(
-                                                    &contest_data["stop"].as_str().unwrap_or(""),
-                                                ),
-                                            ) {
-                                                let duration = stop_time - start_time;
-                                                duration.num_minutes() as i32
-                                            } else {
-                                                // Fallback to stats duration if parsing fails
-                                                stats_data["duration_minutes"].as_i64().unwrap_or(0)
-                                                    as i32
-                                            }
-                                        },
+                                        duration_minutes: contest_play_minutes(&contest_data),
                                         most_popular_game: stats_data["most_popular_game"]
                                             .as_str()
                                             .map(|s| s.to_string()),
@@ -804,12 +786,14 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                                                     <path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clip-rule="evenodd" />
                                                 </svg>
                                                 <span>{format_date(&contest.start, &contest.venue.timezone)}</span>
+                                                <span>{" → "}</span>
+                                                <span>{format_date(&contest.stop, &contest.venue.timezone)}</span>
                                             </div>
                                             <div class="flex items-center space-x-1">
                                                 <svg class="h-3 w-3" fill="currentColor" viewBox="0 0 20 20">
                                                     <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clip-rule="evenodd" />
                                                 </svg>
-                                                <span>{"Duration: "}{format_duration(contest.stats.as_ref().map(|s| s.duration_minutes).unwrap_or(0))}</span>
+                                                <span>{"Duration: "}{format_duration(contest.duration_minutes)}</span>
                                             </div>
                                         </div>
                                         if !contest.creator_summary_line().is_empty() {

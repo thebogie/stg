@@ -3,6 +3,7 @@ use crate::api::venues::{get_venue_by_id, update_venue};
 use crate::auth::AuthContext;
 use crate::Route;
 use chrono::DateTime;
+use shared::dto::contest::{effective_duration_minutes, format_duration_minutes};
 use shared::VenueDto;
 use yew::prelude::*;
 use yew_router::prelude::*;
@@ -524,6 +525,7 @@ pub fn venue_details(props: &VenueDetailsProps) -> Html {
                                                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{"Name"}</th>
                                                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{"Start"}</th>
                                                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{"End"}</th>
+                                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{"Duration"}</th>
                                                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{"Games"}</th>
                                             </tr>
                                         </thead>
@@ -541,6 +543,15 @@ pub fn venue_details(props: &VenueDetailsProps) -> Html {
                                                         <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{&contest.name}</td>
                                                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{format_time(&contest.start)}</td>
                                                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{format_time(&contest.stop)}</td>
+                                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{
+                                                            match (
+                                                                DateTime::parse_from_rfc3339(&contest.start),
+                                                                DateTime::parse_from_rfc3339(&contest.stop),
+                                                            ) {
+                                                                (Ok(start), Ok(stop)) => format_duration_minutes(effective_duration_minutes(contest.duration_minutes, start, stop)),
+                                                                _ => contest.duration_minutes.map(format_duration_minutes).unwrap_or_else(|| "Unknown".to_string()),
+                                                            }
+                                                        }</td>
                                                         <td class="px-6 py-4 text-sm text-gray-500">
                                                             <div class="flex flex-wrap gap-1">
                                                                 {for contest.games.iter().take(3).map(|game| {

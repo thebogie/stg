@@ -13,6 +13,7 @@ mod contest_tests {
             name: "Test Contest".to_string(),
             start: Utc::now().fixed_offset(),
             stop: Utc::now().fixed_offset() + Duration::hours(2),
+            duration_minutes: None,
             venue: shared::dto::venue::VenueDto {
                 id: "venue/test".to_string(),
                 display_name: "Test Venue".to_string(),
@@ -65,6 +66,7 @@ mod contest_tests {
             name: "Test Contest".to_string(),
             start: Utc::now(),
             stop: Utc::now() + Duration::hours(2),
+            duration_minutes: None,
             creator_id: "player/test-creator".to_string(),
             created_at: Utc::now(),
             moderation_status: shared::models::contest_moderation::moderation_status::APPROVED
@@ -87,6 +89,7 @@ mod contest_tests {
             name: "Test Contest".to_string(),
             start: Utc::now(),
             stop: Utc::now() + Duration::hours(2),
+            duration_minutes: None,
             creator_id: "player/test-creator".to_string(),
             created_at: Utc::now(),
             moderation_status: shared::models::contest_moderation::moderation_status::APPROVED
@@ -121,6 +124,7 @@ mod contest_integration_like_tests {
             name: "Test".to_string(),
             start: start_utc,
             stop: stop_utc,
+            duration_minutes: None,
             venue: shared::dto::venue::VenueDto {
                 id: "".to_string(),
                 display_name: "Paris Orly Airport".to_string(),

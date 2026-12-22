@@ -112,7 +112,15 @@ fn allowed_document_field(table: &str, field: &str) -> bool {
         "player" => &["firstname", "lastname", "handle", "email", "password", "createdat", "created_at", "isadmin", "is_admin", "accesstoken"],
         "game" => &["name", "year_published", "bgg_id", "description", "source", "createdat"],
         "venue" => &["display_name", "displayname", "formatted_address", "formattedaddress", "place_id", "lat", "lng", "timezone", "source"],
-        "contest" => &["name", "start", "stop", "creator_id", "created_at", "startoffset"],
+        "contest" => &[
+            "name",
+            "start",
+            "stop",
+            "duration_minutes",
+            "creator_id",
+            "created_at",
+            "startoffset",
+        ],
         // rating_* scope_id is a string in our backend (and schema); do not coerce to record id.
         "rating_latest" => &["player_id", "scope_type", "scope_id", "rating", "rd", "games_played", "updated_at", "last_period_end"],
         "rating_history" => &["player_id", "scope_type", "scope_id", "rating", "rd", "period_end", "created_at"],
@@ -525,6 +533,7 @@ fn emit_production_schema(w: &mut impl Write, v3_schema: bool) -> Result<()> {
     writeln!(w, "DEFINE FIELD name ON contest TYPE option<string>;")?;
     writeln!(w, "DEFINE FIELD start ON contest TYPE option<datetime>;")?;
     writeln!(w, "DEFINE FIELD stop ON contest TYPE option<datetime>;")?;
+    writeln!(w, "DEFINE FIELD duration_minutes ON contest TYPE option<int>;")?;
     writeln!(w, "DEFINE FIELD creator_id ON contest TYPE option<record<player>>;")?;
     writeln!(w, "DEFINE FIELD created_at ON contest TYPE option<datetime>;")?;
     writeln!(w, "DEFINE FIELD startoffset ON contest TYPE option<string>;")?;

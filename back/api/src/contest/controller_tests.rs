@@ -61,6 +61,7 @@ mod contest_controller_tests {
                 name: dto.name.clone(),
                 start: dto.start,
                 stop: dto.stop,
+                duration_minutes: dto.duration_minutes,
                 creator_id: dto.creator_id.clone(),
                 created_at: dto.created_at.unwrap_or_else(|| chrono::Utc::now().fixed_offset()),
             })
@@ -74,6 +75,7 @@ mod contest_controller_tests {
                 name: dto.name.clone(),
                 start: dto.start,
                 stop: dto.stop,
+                duration_minutes: dto.duration_minutes,
                 creator_id: dto.creator_id.clone(),
                 created_at: dto.created_at.unwrap_or_else(|| chrono::Utc::now().fixed_offset()),
             }).collect()

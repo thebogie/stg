@@ -120,6 +120,9 @@ pub async fn ensure_contest_moderation_schema(db: &Db) -> anyhow::Result<()> {
     db.query("DEFINE FIELD IF NOT EXISTS moderation_note ON contest TYPE option<string>")
         .await
         .context("DEFINE FIELD moderation_note ON contest")?;
+    db.query("DEFINE FIELD IF NOT EXISTS duration_minutes ON contest TYPE option<int>")
+        .await
+        .context("DEFINE FIELD duration_minutes ON contest")?;
     Ok(())
 }
 

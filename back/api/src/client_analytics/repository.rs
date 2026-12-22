@@ -363,6 +363,7 @@ impl ClientAnalyticsRepository for ClientAnalyticsRepositoryImpl {
                                 name,
                                 start: s,
                                 stop: st,
+                                duration_minutes: None,
                                 creator_id: String::new(),
                                 created_at: s,
                                 moderation_status:

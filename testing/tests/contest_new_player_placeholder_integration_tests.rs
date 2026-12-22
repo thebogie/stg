@@ -87,6 +87,7 @@ async fn contest_create_creates_player_when_client_sends_placeholder_uuid() -> R
         name: "Placeholder guest contest".to_string(),
         start: Utc::now().into(),
         stop: (Utc::now() + chrono::Duration::hours(2)).into(),
+        duration_minutes: None,
         venue: VenueDto {
             id: venue.id.clone(),
             display_name: venue.display_name.clone(),

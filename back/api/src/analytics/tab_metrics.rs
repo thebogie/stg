@@ -365,7 +365,7 @@ impl AnalyticsRepository {
         let mut res = self
             .db()
             .query(
-                "SELECT start, stop FROM contest WHERE start IS NOT NONE AND stop IS NOT NONE",
+                "SELECT start, stop, duration_minutes FROM contest WHERE start IS NOT NONE AND stop IS NOT NONE",
             )
             .await
             .map_err(|e| shared::SharedError::Database(e.to_string()))?;
@@ -385,8 +385,13 @@ impl AnalyticsRepository {
             let Ok(stop) = chrono::DateTime::parse_from_rfc3339(stop_s) else {
                 continue;
             };
-            let mins = (stop - start).num_minutes() as f64;
-            if mins > 0.0 && mins < 24.0 * 60.0 {
+            let stored = row.get("duration_minutes").and_then(|v| {
+                v.as_i64()
+                    .or_else(|| v.as_u64().map(|n| n as i64))
+                    .and_then(|n| i32::try_from(n).ok())
+            });
+            let mins = shared::dto::contest::effective_duration_minutes(stored, start, stop) as f64;
+            if mins > 0.0 {
                 total_minutes += mins;
                 count += 1;
             }
