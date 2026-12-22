@@ -1,10 +1,13 @@
 use crate::api::version::{get_version_info, VersionInfo};
+use crate::auth::AuthContext;
 use crate::Route;
 use yew::prelude::*;
 use yew_router::prelude::*;
 
 #[function_component(Footer)]
 pub fn footer() -> Html {
+    let auth = use_context::<AuthContext>().expect("Auth context not found");
+    let signed_in = auth.state.player.is_some();
     let version_info = use_state(|| None::<VersionInfo>);
     let error = use_state(|| None::<String>);
 
@@ -33,27 +36,34 @@ pub fn footer() -> Html {
                     <div class="text-center md:text-left">
                         <div class="font-serif text-2xl font-bold tracking-tight mb-3">{"STG"}</div>
                         <p class="text-paper/80 text-sm leading-relaxed max-w-md mx-auto md:mx-0">
-                            {"Smack Talk Gaming. Record contests and manage your history with ease."}
+                            {"Smack Talk Gaming. A club contest log for recording games after play, browsing history, and following ratings."}
                         </p>
                     </div>
 
                     <div class="text-center md:text-left">
-                        <h3 class="font-serif text-lg font-semibold mb-3">{"Play"}</h3>
+                        <h3 class="font-serif text-lg font-semibold mb-3">{"Club"}</h3>
                         <ul class="space-y-2 text-sm">
                             <li><Link<Route> to={Route::Home} classes="text-paper/80 hover:text-paper">{"Home"}</Link<Route>></li>
-                            <li><Link<Route> to={Route::Contests} classes="text-paper/80 hover:text-paper">{"Contests"}</Link<Route>></li>
-                            <li><Link<Route> to={Route::Venues} classes="text-paper/80 hover:text-paper">{"Venues"}</Link<Route>></li>
-                            <li><Link<Route> to={Route::Games} classes="text-paper/80 hover:text-paper">{"Games"}</Link<Route>></li>
+                            if signed_in {
+                                <li><Link<Route> to={Route::Contests} classes="text-paper/80 hover:text-paper">{"Contests"}</Link<Route>></li>
+                                <li><Link<Route> to={Route::Venues} classes="text-paper/80 hover:text-paper">{"Venues"}</Link<Route>></li>
+                                <li><Link<Route> to={Route::Games} classes="text-paper/80 hover:text-paper">{"Games"}</Link<Route>></li>
+                                <li><Link<Route> to={Route::Players} classes="text-paper/80 hover:text-paper">{"Players"}</Link<Route>></li>
+                            }
                             <li><Link<Route> to={Route::Leaderboards} classes="text-paper/80 hover:text-paper">{"Leaderboards"}</Link<Route>></li>
+                            <li><Link<Route> to={Route::Help} classes="text-paper/80 hover:text-paper">{"Help"}</Link<Route>></li>
                         </ul>
                     </div>
 
                     <div class="text-center md:text-left">
                         <h3 class="font-serif text-lg font-semibold mb-3">{"Account"}</h3>
                         <ul class="space-y-2 text-sm">
-                            <li><Link<Route> to={Route::Login} classes="text-paper/80 hover:text-paper">{"Log in"}</Link<Route>></li>
-                            <li><Link<Route> to={Route::Profile} classes="text-paper/80 hover:text-paper">{"Profile"}</Link<Route>></li>
-                            <li><Link<Route> to={Route::Contest} classes="text-paper/80 hover:text-paper">{"Record contest"}</Link<Route>></li>
+                            if signed_in {
+                                <li><Link<Route> to={Route::Profile} classes="text-paper/80 hover:text-paper">{"Profile"}</Link<Route>></li>
+                                <li><Link<Route> to={Route::Contest} classes="text-paper/80 hover:text-paper">{"Record contest"}</Link<Route>></li>
+                            } else {
+                                <li><Link<Route> to={Route::Login} classes="text-paper/80 hover:text-paper">{"Log in"}</Link<Route>></li>
+                            }
                         </ul>
                     </div>
                 </div>

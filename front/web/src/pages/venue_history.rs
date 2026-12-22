@@ -93,7 +93,12 @@ pub fn venue_history(props: &VenueHistoryProps) -> Html {
 
     let on_back = {
         let navigator = navigator.clone();
-        Callback::from(move |_| navigator.push(&Route::Profile))
+        let venue_id = props.venue_id.clone();
+        Callback::from(move |_| {
+            navigator.push(&Route::VenueDetails {
+                venue_id: venue_id.clone(),
+            })
+        })
     };
 
     // Extract venue name from first contest if available
@@ -109,7 +114,7 @@ pub fn venue_history(props: &VenueHistoryProps) -> Html {
         <div class="min-h-screen bg-gray-50">
             <header class="bg-white shadow-sm border-b border-gray-200">
                 <div class="max-w-6xl mx-auto px-4 py-3 flex items-center space-x-3">
-                    <button onclick={on_back} class="px-3 py-1.5 bg-blue-600 text-white rounded-md hover:bg-blue-700">{"Back"}</button>
+                    <button onclick={on_back} class="px-3 py-1.5 bg-blue-600 text-white rounded-md hover:bg-blue-700">{"Back to venue"}</button>
                     <h1 class="text-xl font-semibold text-gray-900">{format!("Venue History: {}", venue_name)}</h1>
                 </div>
             </header>

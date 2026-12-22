@@ -101,6 +101,13 @@ pub fn home() -> Html {
         })
     };
 
+    let on_help = {
+        let navigator = navigator.clone();
+        Callback::from(move |_| {
+            navigator.push(&Route::Help);
+        })
+    };
+
     let on_contests = {
         let navigator = navigator.clone();
         Callback::from(move |_| {
@@ -132,6 +139,9 @@ pub fn home() -> Html {
                         }
                         <button onclick={on_leaderboards} class="stg-btn-secondary px-6">
                             {"Leaderboards"}
+                        </button>
+                        <button onclick={on_help} class="stg-btn-secondary px-6">
+                            {"Help"}
                         </button>
                     </div>
                 </div>

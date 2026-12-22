@@ -37,7 +37,7 @@ pub fn venue_details(props: &VenueDetailsProps) -> Html {
     // Navigation callbacks
     let on_back = {
         let nav = navigator.clone();
-        Callback::from(move |_| nav.back())
+        Callback::from(move |_| nav.push(&Route::Venues))
     };
     let on_view_all_contests = {
         let nav = navigator.clone();
@@ -245,7 +245,7 @@ pub fn venue_details(props: &VenueDetailsProps) -> Html {
                             class="flex items-center gap-2 text-gray-600 hover:text-gray-900"
                         >
                             <span>{"←"}</span>
-                            <span>{"Back"}</span>
+                            <span>{"Back to Venues"}</span>
                         </button>
                         <h1 class="text-xl font-medium">{"Venue Details"}</h1>
                         <div></div>
@@ -279,7 +279,7 @@ pub fn venue_details(props: &VenueDetailsProps) -> Html {
                             class="flex items-center gap-2 text-gray-600 hover:text-gray-900"
                         >
                             <span>{"←"}</span>
-                            <span>{"Back"}</span>
+                            <span>{"Back to Venues"}</span>
                         </button>
                         <h1 class="stg-heading text-xl">{&venue_data.display_name}</h1>
                         <div class="flex gap-2">

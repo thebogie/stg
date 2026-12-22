@@ -64,7 +64,6 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
     let recent_contests_error = use_state(|| None::<String>);
 
     // Games tab state
-    let game_id_input = use_state(|| String::new());
     let game_analytics = use_state(|| None::<Value>);
     let game_analytics_loading = use_state(|| false);
     let game_analytics_error = use_state(|| None::<String>);
@@ -163,22 +162,12 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
         });
     }
 
-    let on_game_id_input = {
-        let game_id_input = game_id_input.clone();
-        Callback::from(move |e: InputEvent| {
-            let input: web_sys::HtmlInputElement = e.target_unchecked_into();
-            game_id_input.set(input.value());
-        })
-    };
-
     let on_load_game_analytics = {
-        let game_id_input = game_id_input.clone();
         let game_analytics = game_analytics.clone();
         let game_analytics_loading = game_analytics_loading.clone();
         let game_analytics_error = game_analytics_error.clone();
-        Callback::from(move |_| {
-            let game_id = (*game_id_input).clone();
-            if game_id.is_empty() {
+        Callback::from(move |game_id: String| {
+            if game_id.trim().is_empty() {
                 return;
             }
             game_analytics_loading.set(true);
@@ -884,7 +873,7 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
             </div>
 
             // Tabs
-            <div class="flex space-x-2 border-b border-gray-200 mb-6">
+            <div class="flex flex-wrap gap-x-2 gap-y-1 border-b border-gray-200 mb-6 overflow-x-auto">
                 <button class={classes!(
                         "inline-flex", "items-center", "px-3", "py-2", "text-sm", "font-medium", "border-b-2",
                         if *current_tab == AnalyticsTab::Overview {
@@ -2011,16 +2000,6 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
                             <div class="games-analytics-controls">
                                 <input
                                     class="input"
-                                    placeholder="Enter game ID (e.g., game/123...)"
-                                    value={(*game_id_input).clone()}
-                                    oninput={on_game_id_input}
-                                />
-                                <button class="action-button primary" onclick={on_load_game_analytics.clone()} disabled={*game_analytics_loading}>
-                                    { if *game_analytics_loading { "Loading..." } else { "Load Analytics" } }
-                                </button>
-                                <div class="spacer"></div>
-                                <input
-                                    class="input"
                                     placeholder="Search games by name"
                                     value={(*game_search_query).clone()}
                                     oninput={on_game_search_input}
@@ -2073,10 +2052,10 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
                                                                 Callback::from(move |_| navigator.push(&Route::GameDetails { game_id: gid.clone() }))
                                                             }>{"Open Details"}</button>
                                                             <button class="link" onclick={
-                                                                let game_id_input = game_id_input.clone();
+                                                                let on_load_game_analytics = on_load_game_analytics.clone();
                                                                 let gid_for_analytics = gid_for_analytics.clone();
-                                                                Callback::from(move |_| game_id_input.set(gid_for_analytics.clone()))
-                                                            }>{"Use for Analytics"}</button>
+                                                                Callback::from(move |_| on_load_game_analytics.emit(gid_for_analytics.clone()))
+                                                            }>{"Load analytics"}</button>
                                                         </td>
                                                     </tr>
                                                 }
@@ -2153,7 +2132,7 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
                                     </div>
                                 </div>
                             } else {
-                                <div class="no-data"><p>{"Enter a game ID to view analytics"}</p></div>
+                                <div class="no-data"><p>{"Search for a game by name to view analytics"}</p></div>
                             }
                         </div>
 

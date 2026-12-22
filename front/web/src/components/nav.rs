@@ -1,5 +1,6 @@
 use crate::auth::AuthContext;
 use crate::components::auth::login_modal::LoginModal;
+use crate::tauri::is_tauri;
 use crate::Route;
 use shared::dto::player::PlayerDto;
 
@@ -64,6 +65,7 @@ pub fn nav() -> Html {
     let navigator = use_navigator().unwrap();
     let current_route = use_route::<Route>().unwrap_or(Route::Home);
     let is_palette_open = use_state(|| false);
+    let in_tauri = is_tauri();
 
     let do_login = {
         let show_login_modal = show_login_modal.clone();
@@ -169,6 +171,12 @@ pub fn nav() -> Html {
                             </Link<Route>>
 
                             <div class="hidden lg:flex items-center gap-1">
+                                <Link<Route>
+                                    to={Route::Home}
+                                    classes={desktop_link_class(current_route == Route::Home)}
+                                >
+                                    {"Home"}
+                                </Link<Route>>
                                 if auth.state.player.is_some() {
                                     <Link<Route>
                                         to={Route::Contests}
@@ -209,6 +217,12 @@ pub fn nav() -> Html {
                                         {"Statistics"}
                                     </Link<Route>>
                                 }
+                                <Link<Route>
+                                    to={Route::Help}
+                                    classes={desktop_link_class(current_route == Route::Help)}
+                                >
+                                    {"Help"}
+                                </Link<Route>>
                             </div>
                         </div>
 
@@ -232,14 +246,16 @@ pub fn nav() -> Html {
                                             {"Admin"}
                                         </Link<Route>>
                                     }
-                                    <button
-                                        onclick={do_start_contest.clone().reform(|_| ())}
-                                        class="inline-flex items-center justify-center px-3 py-2 rounded-md text-sm font-medium text-paper border border-paper/30 hover:bg-white/10 min-h-[36px]"
-                                        aria-label="Start contest"
-                                        title="Start contest (live tracker)"
-                                    >
-                                        {"Start"}
-                                    </button>
+                                    if in_tauri {
+                                        <button
+                                            onclick={do_start_contest.clone().reform(|_| ())}
+                                            class="inline-flex items-center justify-center px-3 py-2 rounded-md text-sm font-medium text-paper border border-paper/30 hover:bg-white/10 min-h-[36px]"
+                                            aria-label="Start contest"
+                                            title="Start contest (live tracker)"
+                                        >
+                                            {"Start"}
+                                        </button>
+                                    }
                                     <button
                                         onclick={do_record_contest.clone().reform(|_| ())}
                                         class="inline-flex items-center justify-center px-3 py-2 rounded-md text-sm font-semibold text-felt-dark bg-paper hover:bg-card min-h-[36px]"
@@ -321,8 +337,14 @@ pub fn nav() -> Html {
                     </div>
 
                     <div class="py-2 px-2 space-y-1">
+                        <button type="button" onclick={go_to_route.clone().reform(|_| Route::Home)} class={mobile_item_class()}>
+                            {"Home"}
+                        </button>
                         <button type="button" onclick={go_to_route.clone().reform(|_| Route::Leaderboards)} class={mobile_item_class()}>
                             {"Leaderboards"}
+                        </button>
+                        <button type="button" onclick={go_to_route.clone().reform(|_| Route::Help)} class={mobile_item_class()}>
+                            {"Help"}
                         </button>
 
                         if auth.state.player.is_some() {
@@ -351,12 +373,14 @@ pub fn nav() -> Html {
                             }
 
                             <div class="px-2 pt-3 pb-2 border-t border-paper/10 space-y-2">
-                                <button
-                                    onclick={do_start_contest.clone().reform(|_| ())}
-                                    class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-sm font-semibold text-paper border border-paper/30 hover:bg-white/10"
-                                >
-                                    {"Start contest"}
-                                </button>
+                                if in_tauri {
+                                    <button
+                                        onclick={do_start_contest.clone().reform(|_| ())}
+                                        class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-sm font-semibold text-paper border border-paper/30 hover:bg-white/10"
+                                    >
+                                        {"Start contest"}
+                                    </button>
+                                }
                                 <button
                                     onclick={do_record_contest.clone().reform(|_| ())}
                                     class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-sm font-semibold text-felt-dark bg-paper hover:bg-card"

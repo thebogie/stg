@@ -8,14 +8,11 @@ import { gotoApp } from './helpers';
 test.describe('Error Handling', () => {
   test('should handle 404 pages gracefully', async ({ page }) => {
     await gotoApp(page, '/nonexistent-page-12345');
-    
-    const body = page.locator('body');
-    await expect(body).toBeVisible();
-    
-    // Should show 404 or redirect to home
-    const url = page.url();
-    const content = await body.textContent();
-    expect(content).toBeTruthy();
+
+    await expect(page.getByRole('heading', { name: /page not found/i })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('link', { name: /^home$/i }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: /^leaderboards$/i }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: /^help$/i }).first()).toBeVisible();
   });
 
   test('should handle network errors gracefully', async ({ page, context }) => {
@@ -100,7 +97,7 @@ test.describe('Edge Cases', () => {
     await page.getByRole('link', { name: 'STG' }).first().click();
     await expect(page).not.toHaveURL(/\/leaderboards/);
     await page.getByRole('button', { name: /log in|login/i }).first().click();
-    await expect(page).toHaveURL(/\/login/);
+    await expect(page.getByRole('heading', { name: /^log in$/i })).toBeVisible();
     await expect(page.locator('body')).toBeVisible();
   });
 });

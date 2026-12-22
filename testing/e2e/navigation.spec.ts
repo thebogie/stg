@@ -21,10 +21,10 @@ test.describe('Navigation', () => {
   test('should handle 404 for invalid routes', async ({ page }) => {
     await gotoApp(page, '/invalid-route-that-does-not-exist');
 
-    const body = page.locator('body');
-    await expect(body).toBeVisible();
-    const content = await body.textContent();
-    expect(content).toBeTruthy();
+    await expect(page.getByRole('heading', { name: /page not found/i })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('link', { name: /^home$/i }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: /^leaderboards$/i }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: /^help$/i }).first()).toBeVisible();
   });
 
   test('should navigate using browser back/forward', async ({ page }) => {
@@ -42,7 +42,7 @@ test.describe('Navigation Links', () => {
   test('should have working navigation links', async ({ page }) => {
     await gotoApp(page, '/');
 
-    const menuButton = page.locator('button[aria-label="Toggle mobile menu"]');
+    const menuButton = page.locator('button[aria-label="Open menu"]');
     if (await menuButton.isVisible().catch(() => false)) {
       await menuButton.click();
     }
@@ -57,6 +57,6 @@ test.describe('Navigation Links', () => {
       if (href) hrefs.push(href);
     }
     expect(hrefs.some((h) => h && !h.startsWith('#'))).toBeTruthy();
-    expect(hrefs.some((h) => h === '/' || h === '/leaderboards' || h === '/login')).toBeTruthy();
+    expect(hrefs.some((h) => h === '/' || h === '/leaderboards' || h === '/help' || h === '/login')).toBeTruthy();
   });
 });

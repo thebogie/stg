@@ -114,7 +114,12 @@ pub fn game_history(props: &GameHistoryProps) -> Html {
 
     let on_back = {
         let navigator = navigator.clone();
-        Callback::from(move |_| navigator.push(&Route::Profile))
+        let game_id = props.game_id.clone();
+        Callback::from(move |_| {
+            navigator.push(&Route::GameDetails {
+                game_id: game_id.clone(),
+            })
+        })
     };
 
     // Extract game name from first contest if available
@@ -130,7 +135,7 @@ pub fn game_history(props: &GameHistoryProps) -> Html {
         <div class="min-h-screen bg-gray-50">
             <header class="bg-white shadow-sm border-b border-gray-200">
                 <div class="max-w-6xl mx-auto px-4 py-3 flex items-center space-x-3">
-                    <button onclick={on_back} class="px-3 py-1.5 bg-blue-600 text-white rounded-md hover:bg-blue-700">{"Back"}</button>
+                    <button onclick={on_back} class="px-3 py-1.5 bg-blue-600 text-white rounded-md hover:bg-blue-700">{"Back to game"}</button>
                     <h1 class="text-xl font-semibold text-gray-900">{format!("Game History: {}", game_name)}</h1>
                 </div>
             </header>

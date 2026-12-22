@@ -791,7 +791,9 @@ pub fn contest() -> Html {
                             dispatch.dispatch(ContestFormAction::Reset);
                             let _ = LocalStorage::delete("contest_form_state");
                             let _ = SessionStorage::set(CONTEST_SUBMITTED_MODERATION_FLASH, "1");
-                            navigator.push(&Route::Contests);
+                            navigator.push(&Route::ContestDetails {
+                                contest_id: contest_key_from_any(&saved.id),
+                            });
                             if let Some(w) = web_sys::window() {
                                 let _ = w.scroll_to_with_x_and_y(0.0, 0.0);
                             }

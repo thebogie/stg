@@ -650,6 +650,11 @@ pub fn profile_page(props: &ProfilePageProps) -> Html {
                 <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
                     // Header
                     <div class="mb-8">
+                        if viewing_other_player {
+                            <Link<Route> to={Route::Players} classes="inline-flex items-center text-sm font-semibold text-felt hover:text-felt-700 mb-3">
+                                {"Back to Players"}
+                            </Link<Route>>
+                        }
                         <h1 class="stg-heading">
                             {match (*data.display_label).as_ref() {
                                 Some(label) => format!("Player Profile — {}", label),

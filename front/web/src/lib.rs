@@ -43,6 +43,7 @@ pub mod pages {
     pub mod contests;
     pub mod tracker_start;
     pub mod game_history;
+    pub mod help;
     pub mod leaderboards;
     pub mod not_found;
     pub mod player_profile;
@@ -55,7 +56,7 @@ use pages::{
     admin::AdminPage, analytics::Analytics, analytics_test::AnalyticsTest, contest::Contest,
     contest_details::ContestDetails, contests::Contests, game_details::GameDetails,
     tracker_start::TrackerStart,
-    game_history::GameHistory, games::Games, home::Home, leaderboards::Leaderboards, login::Login,
+    game_history::GameHistory, games::Games, help::Help, home::Home, leaderboards::Leaderboards, login::Login,
     not_found::NotFound, player_profile::PlayerProfilePage, players::Players, profile::ProfilePage,
     venue_details::VenueDetails, venue_history::VenueHistory, venues::Venues,
 };
@@ -70,6 +71,8 @@ pub enum Route {
     Home,
     #[at("/login")]
     Login,
+    #[at("/help")]
+    Help,
     #[at("/venues")]
     Venues,
     #[at("/venue/:venue_id")]
@@ -199,20 +202,27 @@ pub struct Props {
     pub children: Children,
 }
 
+fn analytics_test_allowed() -> bool {
+    web_sys::window()
+        .and_then(|window| window.location().hostname().ok())
+        .map(|host| host == "localhost" || host == "127.0.0.1")
+        .unwrap_or(false)
+}
+
 fn switch(routes: Route) -> Html {
     debug!("Route switch: {:?}", routes);
     match routes {
         Route::Home => {
-            debug!("Rendering Home component (protected)");
-            html! {
-                <ProtectedRoute>
-                    <Home />
-                </ProtectedRoute>
-            }
+            debug!("Rendering Home component");
+            html! { <Home /> }
         }
         Route::Login => {
             debug!("Rendering Login component");
             html! { <Login /> }
+        }
+        Route::Help => {
+            debug!("Rendering Help component");
+            html! { <Help /> }
         }
         Route::Profile => {
             debug!("Rendering Profile component (protected)");
@@ -358,11 +368,16 @@ fn switch(routes: Route) -> Html {
             }
         }
         Route::AnalyticsTest => {
-            debug!("Rendering Analytics Test component (protected)");
-            html! {
-                <ProtectedRoute>
-                    <AnalyticsTest />
-                </ProtectedRoute>
+            if analytics_test_allowed() {
+                debug!("Rendering Analytics Test component (protected)");
+                html! {
+                    <ProtectedRoute>
+                        <AnalyticsTest />
+                    </ProtectedRoute>
+                }
+            } else {
+                debug!("Analytics Test is hidden outside local development");
+                html! { <NotFound /> }
             }
         }
         Route::Admin => {

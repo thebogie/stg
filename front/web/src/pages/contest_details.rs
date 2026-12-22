@@ -4,8 +4,9 @@ use crate::api::ai::{ai_smacktalk, AiSmacktalkRequest};
 use crate::api::utils::authenticated_get;
 use crate::auth::AuthContext;
 use crate::components::common::toast::{Toast, ToastContext, ToastType};
+use crate::pages::contest::CONTEST_SUBMITTED_MODERATION_FLASH;
 use crate::Route;
-use gloo_storage::Storage;
+use gloo_storage::{SessionStorage, Storage};
 use serde_json::Value;
 use shared::dto::contest::{effective_duration_minutes, format_duration_minutes};
 use shared::models::contest_moderation::moderation_status;
@@ -23,6 +24,15 @@ fn format_date(date_str: &str, timezone_name: &str) -> String {
 }
 
 /// Legacy imports use `points`; API normally sends coalesced `score`.
+fn player_profile_key(player_id: &str) -> String {
+    player_id
+        .rsplit('/')
+        .next()
+        .unwrap_or(player_id)
+        .trim()
+        .to_string()
+}
+
 fn outcome_score_from_json(o: &Value) -> String {
     if let Some(s) = o.get("score").and_then(|v| v.as_str()) {
         let t = s.trim();
@@ -634,11 +644,25 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
 
     let on_back = {
         let navigator = navigator.clone();
-        Callback::from(move |_| {
-            // Always route back to Profile, Profile page will restore the last tab
-            navigator.push(&Route::Profile)
-        })
+        Callback::from(move |_| navigator.push(&Route::Contests))
     };
+
+    let submit_moderation_flash = use_state(|| None::<String>);
+    {
+        let submit_moderation_flash = submit_moderation_flash.clone();
+        use_effect_with((), move |_| {
+            if let Ok(v) = SessionStorage::get::<String>(CONTEST_SUBMITTED_MODERATION_FLASH) {
+                if v == "1" {
+                    let _ = SessionStorage::delete(CONTEST_SUBMITTED_MODERATION_FLASH);
+                    submit_moderation_flash.set(Some(
+                        "Submitted for review. It will appear in public listings after a moderator approves it. Community moderation is not legal advice."
+                            .to_string(),
+                    ));
+                }
+            }
+            || ()
+        });
+    }
 
     let on_delete_contest = {
         let navigator = navigator.clone();
@@ -686,7 +710,7 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                             <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 20 20">
                                 <path fill-rule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clip-rule="evenodd" />
                             </svg>
-                            <span class="font-medium text-sm">{"Back"}</span>
+                            <span class="font-medium text-sm">{"Back to contests"}</span>
                         </button>
                         <div class="min-w-0 flex-1 basis-40">
                             <h1 class="stg-heading text-xl">{"Contest Details"}</h1>
@@ -745,6 +769,11 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                     </div>
                 } else if let Some(contest) = &*contest_details {
                     <div class="space-y-6">
+                        if let Some(msg) = (*submit_moderation_flash).clone() {
+                            <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                                {msg}
+                            </div>
+                        }
                         if (auth.state.is_admin() || viewer_is_contest_creator(contest, &auth))
                             && contest.moderation_status == moderation_status::PENDING
                         {
@@ -1164,7 +1193,16 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                                                                 </div>
                                                             </div>
                                                             <div class="ml-2">
-                                                                <div class="text-sm font-medium text-gray-900">{&participant.handle}</div>
+                                                                if player_profile_key(&participant.player_id).is_empty() {
+                                                                    <div class="text-sm font-medium text-gray-900">{&participant.handle}</div>
+                                                                } else {
+                                                                    <Link<Route>
+                                                                        to={Route::PlayerProfile { player_id: player_profile_key(&participant.player_id) }}
+                                                                        classes="text-sm font-medium text-felt hover:text-felt-700 hover:underline"
+                                                                    >
+                                                                        {&participant.handle}
+                                                                    </Link<Route>>
+                                                                }
                                                                 if let (Some(first), Some(last)) = (&participant.firstname, &participant.lastname) {
                                                                     <div class="text-xs text-gray-500">{first} {" "} {last}</div>
                                                                 }
