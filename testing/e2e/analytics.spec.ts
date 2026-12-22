@@ -213,10 +213,10 @@ test.describe('Analytics Performance', () => {
     });
 
     // SPA route changes avoid extra cold WASM reloads (each gotoApp can take ~30s in CI).
-    await page.getByRole('link', { name: /leaderboards/i }).click();
+    await page.getByRole('link', { name: /leaderboards/i }).first().click();
     await expect(page).toHaveURL(/\/leaderboards/);
 
-    await page.getByRole('link', { name: /^statistics$/i }).click();
+    await page.getByRole('link', { name: /^statistics$/i }).first().click();
     await expect(page.getByRole('heading', { name: /analytics statistics/i })).toBeVisible({
       timeout: 45_000,
     });
