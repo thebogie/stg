@@ -18,7 +18,7 @@ test.describe('Authentication', () => {
   test('should allow user to register', async ({ page }) => {
     await gotoApp(page, '/login');
     if (await isOnLoginPage(page)) {
-      await waitForHeading(page, /sign in|login/i);
+      await waitForHeading(page, /sign in|log in|login/i);
     }
     
     // Look for registration form or link

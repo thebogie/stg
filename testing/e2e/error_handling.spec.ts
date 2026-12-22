@@ -99,7 +99,7 @@ test.describe('Edge Cases', () => {
     await expect(page).toHaveURL(/\/leaderboards/);
     await page.getByRole('link', { name: 'STG' }).first().click();
     await expect(page).not.toHaveURL(/\/leaderboards/);
-    await page.getByRole('button', { name: /login/i }).first().click();
+    await page.getByRole('button', { name: /log in|login/i }).first().click();
     await expect(page).toHaveURL(/\/login/);
     await expect(page.locator('body')).toBeVisible();
   });

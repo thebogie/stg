@@ -24,7 +24,7 @@ export async function waitForHeading(page: Page, re: RegExp) {
 }
 
 export async function isOnLoginPage(page: Page) {
-  const heading = page.getByRole('heading', { name: /sign in|login/i }).first();
+  const heading = page.getByRole('heading', { name: /sign in|log in|login/i }).first();
   if (await heading.isVisible().catch(() => false)) return true;
   const email = page.locator('input[type="email"], input[name="email"]').first();
   const pass = page.locator('input[type="password"], input[name="password"]').first();
@@ -271,7 +271,7 @@ export async function fillYewInput(input: Locator, value: string) {
 /** UI sign-in form (optional / slower). */
 export async function loginViaSignInForm(page: Page, creds: E2ECreds) {
   await gotoApp(page, '/login');
-  await waitForHeading(page, /sign in to your account/i);
+  await waitForHeading(page, /sign in to your account|log in/i);
 
   const emailInput = page.locator('main input[name="email"], main input[type="email"]').first();
   const passwordInput = page.locator('main input[name="password"], main input[type="password"]').first();
@@ -280,7 +280,7 @@ export async function loginViaSignInForm(page: Page, creds: E2ECreds) {
 
   await page.locator('main form button[type="submit"]').first().click();
 
-  await expect(page.getByRole('heading', { name: /sign in to your account/i })).not.toBeVisible({
+  await expect(page.getByRole('heading', { name: /sign in to your account|log in/i })).not.toBeVisible({
     timeout: 45_000,
   });
   await expectLoggedIn(page);

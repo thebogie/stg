@@ -20,7 +20,7 @@ test.describe('Ratings / Admin (smoke)', () => {
 
     // Either show access denied, or redirect to login; both mean "protected".
     const accessDenied = page.getByRole('heading', { name: /access denied/i }).first();
-    const loginHeading = page.getByRole('heading', { name: /sign in|login/i }).first();
+    const loginHeading = page.getByRole('heading', { name: /sign in|log in|login/i }).first();
 
     const ok =
       (await accessDenied.isVisible().catch(() => false)) ||
