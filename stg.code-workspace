@@ -33,6 +33,33 @@
       "**/node_modules/**": true,
       "**/front/web/dist/**": true,
       "**/Cargo.lock": true
+    },
+    "window.title": "STG — ${activeEditorShort}${separator}${rootName}",
+    "workbench.colorCustomizations": {
+      "titleBar.activeBackground": "#00e5ff",
+      "titleBar.activeForeground": "#04222b",
+      "titleBar.inactiveBackground": "#00b8d4",
+      "titleBar.inactiveForeground": "#04222b",
+      "activityBar.background": "#00d4f0",
+      "activityBar.foreground": "#04222b",
+      "activityBar.inactiveForeground": "#0a4a58",
+      "activityBarBadge.background": "#ffea00",
+      "activityBarBadge.foreground": "#04222b",
+      "statusBar.background": "#00e5ff",
+      "statusBar.foreground": "#04222b",
+      "statusBar.noFolderBackground": "#00e5ff",
+      "statusBar.debuggingBackground": "#ff9100",
+      "statusBar.debuggingForeground": "#1a0d00",
+      "statusBarItem.hoverBackground": "#00b8d4",
+      "statusBarItem.remoteBackground": "#ffea00",
+      "statusBarItem.remoteForeground": "#04222b",
+      "commandCenter.background": "#00c8e8",
+      "commandCenter.foreground": "#04222b",
+      "commandCenter.border": "#04222b",
+      "tab.activeBorderTop": "#00e5ff",
+      "sideBar.border": "#00e5ff",
+      "panel.border": "#00e5ff",
+      "focusBorder": "#00e5ff"
     }
   },
   "extensions": {
