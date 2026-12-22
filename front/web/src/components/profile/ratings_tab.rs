@@ -24,7 +24,6 @@ pub fn ratings_tab(props: &RatingsTabProps) -> Html {
                             {"Your skill rating adjusts based on contest performance."}
                         </p>
                     </div>
-                    <div class="text-4xl">{"🏅"}</div>
                 </div>
 
                 if props.glicko_loading {

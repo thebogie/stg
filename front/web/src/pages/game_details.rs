@@ -323,7 +323,7 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
                                 {"Back"}
                             </button>
                             <div>
-                                <h1 class="text-3xl font-bold text-gray-900">
+                                <h1 class="stg-heading">
                                     {if let Some(game_data) = &*game { &game_data.name } else { "Loading..." }}
                                 </h1>
                                 <p class="mt-2 text-gray-600">{"Game Details"}</p>
@@ -514,7 +514,14 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
                                 </div>
                                 <div class="text-center">
                                     <div class="text-2xl font-bold text-purple-600">
-                                        {game_data.year_published.map(|y| (2024 - y).to_string()).unwrap_or_else(|| "?".to_string())}
+                                        {game_data.year_published.map(|y| {
+                                            let current_year = chrono::Utc::now()
+                                                .format("%Y")
+                                                .to_string()
+                                                .parse::<i32>()
+                                                .unwrap_or(2026);
+                                            (current_year - y).max(0).to_string()
+                                        }).unwrap_or_else(|| "?".to_string())}
                                     </div>
                                     <div class="text-sm text-gray-500">{"Years Old"}</div>
                                 </div>

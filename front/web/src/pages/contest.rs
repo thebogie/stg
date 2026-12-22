@@ -810,7 +810,7 @@ pub fn contest() -> Html {
         <div class="min-h-screen bg-gray-50">
             <header class="app-bar-material px-3 py-3 sm:p-4">
                 <div class="mx-auto flex max-w-4xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <h1 class="text-lg sm:text-xl font-medium text-gray-900">
+                    <h1 class="stg-heading text-2xl">
                         {if is_edit { "Edit Contest" } else { "Record Contest" }}
                     </h1>
                     <button

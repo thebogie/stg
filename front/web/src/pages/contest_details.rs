@@ -675,22 +675,22 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
     };
 
     html! {
-        <div class="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
-            <header class="bg-white shadow-sm border-b border-gray-200">
+        <div class="stg-page">
+            <header class="app-bar-material">
                 <div class="container mx-auto px-4 py-3">
-                    <div class="flex items-center space-x-4">
+                    <div class="flex flex-wrap items-center gap-3">
                         <button
                             onclick={on_back}
-                            class="flex items-center space-x-2 px-3 py-1.5 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-md hover:from-blue-700 hover:to-purple-700 transition-all duration-200 shadow-sm hover:shadow-md"
+                            class="stg-btn px-3 py-1.5 text-sm"
                         >
                             <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 20 20">
                                 <path fill-rule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clip-rule="evenodd" />
                             </svg>
                             <span class="font-medium text-sm">{"Back"}</span>
                         </button>
-                        <div class="flex-1">
-                            <h1 class="text-xl font-bold text-gray-900">{"Contest Details"}</h1>
-                            <p class="text-sm text-gray-600">{"View contest information, participants, and statistics"}</p>
+                        <div class="min-w-0 flex-1 basis-40">
+                            <h1 class="stg-heading text-xl">{"Contest Details"}</h1>
+                            <p class="text-sm text-muted">{"View contest information, participants, and statistics"}</p>
                         </div>
                         if auth.state.is_admin() && contest_details.is_some() {
                             <button
@@ -705,7 +705,7 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                             if auth.state.is_admin() || viewer_is_contest_creator(contest, &auth) {
                                 <a
                                     href={format!("/contest/create?edit={}", contest_key_from_any(&contest_id))}
-                                    class="px-3 py-1.5 text-sm font-medium text-white bg-indigo-600 border border-indigo-600 rounded-md hover:bg-indigo-700 transition-colors"
+                                    class="stg-btn px-3 py-1.5 text-sm"
                                 >
                                     {"Edit contest"}
                                 </a>
@@ -714,7 +714,7 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                         if contest_details.is_some() {
                             <a
                                 href={format!("/contest/create?from={}", contest_key_from_any(&contest_id))}
-                                class="px-3 py-1.5 text-sm font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 transition-colors"
+                                class="stg-btn-secondary px-3 py-1.5 text-sm"
                             >
                                 {"Record similar contest"}
                             </a>
@@ -766,8 +766,7 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                             </div>
                         }
                         // Contest Header with gradient background
-                        <div class="relative overflow-hidden rounded-lg bg-gradient-to-br from-blue-500 via-purple-500 to-indigo-600 p-4 text-white shadow-lg">
-                            <div class="absolute inset-0 bg-black opacity-5"></div>
+                        <div class="relative overflow-hidden rounded-xl bg-felt-dark p-4 text-paper shadow-sm">
                             <div class="relative z-10">
                                 <div class="flex justify-between items-start mb-3 gap-4">
                                     <div class="flex flex-1 items-start gap-4 min-w-0">
@@ -789,8 +788,8 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                                             }}
                                         />
                                         <div class="flex-1 min-w-0">
-                                        <h2 class="text-2xl font-bold mb-2 drop-shadow-lg">{&contest.name}</h2>
-                                        <div class="flex items-center space-x-4 text-blue-100 text-sm">
+                                        <h2 class="font-serif text-2xl font-bold mb-2">{&contest.name}</h2>
+                                        <div class="flex items-center space-x-4 text-paper/80 text-sm">
                                             <div class="flex items-center space-x-1">
                                                 <svg class="h-3 w-3" fill="currentColor" viewBox="0 0 20 20">
                                                     <path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clip-rule="evenodd" />
@@ -807,7 +806,7 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                                             </div>
                                         </div>
                                         if !contest.creator_summary_line().is_empty() {
-                                            <p class="mt-2 text-sm text-blue-50/95 border-t border-white/20 pt-2">
+                                            <p class="mt-2 text-sm text-paper/80 border-t border-paper/20 pt-2">
                                                 {contest.creator_summary_line()}
                                             </p>
                                         }
@@ -816,7 +815,7 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                                     if let Some(stats) = &contest.stats {
                                         <div class="text-right bg-white bg-opacity-20 rounded-md p-2 backdrop-blur-sm">
                                             <div class="text-2xl font-bold">{stats.participant_count}</div>
-                                            <div class="text-xs text-blue-100">{"Participants"}</div>
+                                            <div class="text-xs text-paper/80">{"Participants"}</div>
                                         </div>
                                     }
                                 </div>
@@ -1119,8 +1118,8 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                         </div>
 
                         // Participants Table with enhanced styling
-                        <div class="bg-white rounded-md shadow-sm border border-gray-100 overflow-hidden">
-                            <div class="px-3 py-2 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-gray-100">
+                        <div class="stg-card overflow-hidden">
+                            <div class="px-3 py-2 border-b border-[#e4d9c5] bg-paper">
                                 <h3 class="text-base font-semibold text-gray-900 flex items-center">
                                     <svg class="h-4 w-4 mr-2 text-blue-600" fill="currentColor" viewBox="0 0 20 20">
                                         <path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3z" />
@@ -1160,7 +1159,7 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                                                     <td class="px-3 py-2 whitespace-nowrap">
                                                         <div class="flex items-center">
                                                             <div class="flex-shrink-0 h-6 w-6">
-                                                                <div class="h-6 w-6 rounded-full bg-gradient-to-br from-blue-400 to-purple-500 flex items-center justify-center text-white font-bold text-xs">
+                                                                <div class="h-6 w-6 rounded-full bg-felt flex items-center justify-center text-white font-bold text-xs">
                                                                     {participant.handle.chars().next().unwrap_or('?').to_uppercase().next().unwrap_or('?')}
                                                                 </div>
                                                             </div>
@@ -1198,9 +1197,9 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
 
                         // Contest Statistics with beautiful cards
                         if let Some(stats) = &contest.stats {
-                            <div class="bg-white rounded-md shadow-sm border border-gray-100 p-3">
-                                <h3 class="text-base font-semibold text-gray-900 mb-3 flex items-center">
-                                    <svg class="h-4 w-4 mr-2 text-purple-600" fill="currentColor" viewBox="0 0 20 20">
+                            <div class="stg-card p-3">
+                                <h3 class="text-base font-semibold text-ink mb-3 flex items-center">
+                                    <svg class="h-4 w-4 mr-2 text-felt" fill="currentColor" viewBox="0 0 20 20">
                                         <path d="M2 11a1 1 0 011-1h2a1 1 0 011 1v5a1 1 0 01-1 1H3a1 1 0 01-1-1v-5zM8 7a1 1 0 011-1h2a1 1 0 011 1v9a1 1 0 01-1 1H9a1 1 0 01-1-1V7zM14 4a1 1 0 011-1h2a1 1 0 011 1v12a1 1 0 01-1 1h-2a1 1 0 01-1-1V4z" />
                                     </svg>
                                     {"Contest Statistics"}
@@ -1214,9 +1213,9 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                                         <div class="text-xl font-bold text-green-600">{format!("{:.1}", stats.average_placement)}</div>
                                         <div class="text-xs text-green-700 font-medium">{"Avg Placement"}</div>
                                     </div>
-                                    <div class="text-center p-2 bg-gradient-to-br from-purple-50 to-purple-100 rounded-md border border-purple-200">
-                                        <div class="text-xl font-bold text-purple-600">{format!("{:.1}", stats.difficulty_rating)}</div>
-                                        <div class="text-xs text-purple-700 font-medium">{"Difficulty"}</div>
+                                    <div class="text-center p-2 bg-felt-50 rounded-md border border-felt-200">
+                                        <div class="text-xl font-bold text-felt">{format!("{:.1}", stats.difficulty_rating)}</div>
+                                        <div class="text-xs text-felt-700 font-medium">{"Difficulty"}</div>
                                     </div>
                                     <div class="text-center p-2 bg-gradient-to-br from-orange-50 to-orange-100 rounded-md border border-orange-200">
                                         <div class="text-xl font-bold text-orange-600">{format!("{:.1}", stats.excitement_rating)}</div>

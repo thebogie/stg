@@ -19,11 +19,10 @@ pub fn nemesis_tab(props: &NemesisTabProps) -> Html {
                             {"Opponents with the upper hand—study them to turn the tables."}
                         </p>
                     </div>
-                    <div class="text-4xl">{"😈"}</div>
                 </div>
                 { if let Some(opponents) = &props.opponents_who_beat_me {
                     if opponents.is_empty() {
-                        html! { <p class="text-gray-600 text-center py-8">{"No nemeses yet - you're undefeated! 🏆"}</p> }
+                        html! { <p class="text-gray-600 text-center py-8">{"No nemeses yet. You are undefeated."}</p> }
                     } else {
                         html! {
                             <div class="overflow-x-auto rounded-lg shadow">

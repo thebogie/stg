@@ -258,7 +258,7 @@ pub fn contest_thumbnail(props: &ContestThumbnailProps) -> Html {
     } else {
         html! {
             <div class={props.placeholder_class.clone()} aria-hidden="true">
-                <span class="text-lg">{"🎯"}</span>
+                <span class="text-xs font-semibold tracking-wide text-felt">{"STG"}</span>
             </div>
         }
     };

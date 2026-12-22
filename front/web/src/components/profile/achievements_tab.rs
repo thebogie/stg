@@ -8,17 +8,6 @@ pub struct AchievementsTabProps {
     pub error: Option<String>,
 }
 
-fn category_icon(category: &AchievementCategoryDto) -> &'static str {
-    match category {
-        AchievementCategoryDto::Wins => "🏆",
-        AchievementCategoryDto::Contests => "🎯",
-        AchievementCategoryDto::Streaks => "🔥",
-        AchievementCategoryDto::Games => "🎮",
-        AchievementCategoryDto::Venues => "📍",
-        AchievementCategoryDto::Special => "✨",
-    }
-}
-
 /// Show when achievements are still loading (same layout as real content, skeleton placeholders).
 fn achievements_skeleton() -> Html {
     html! {
@@ -164,7 +153,6 @@ pub fn achievements_tab(props: &AchievementsTabProps) -> Html {
                         <h2 class="text-2xl font-bold text-gray-900">{"Achievements"}</h2>
                         <p class="mt-1 text-gray-600">{"Track your progress and unlock new milestones."}</p>
                     </div>
-                    <div class="text-4xl">{"🏅"}</div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div class="bg-blue-50 rounded-lg p-4">
@@ -264,14 +252,13 @@ pub fn achievements_tab(props: &AchievementsTabProps) -> Html {
                     <div class="space-y-6">
                         {grouped.iter().map(|(category, items)| {
                             let category_label = category.to_string();
-                            let icon = category_icon(category);
                             let mut sorted_items = items.clone();
                             sort_items(&mut sorted_items, &*sort_by);
                             html! {
                                 <div class="bg-white rounded-xl shadow-mobile-soft p-6 border border-gray-100">
                                     <div class="flex items-center justify-between mb-4">
                                         <h3 class="text-lg font-semibold text-gray-900">
-                                            {format!("{} {}", icon, category_label)}
+                                            {category_label}
                                         </h3>
                                         <span class="text-xs text-gray-500">
                                             {format!("{} achievements", sorted_items.len())}

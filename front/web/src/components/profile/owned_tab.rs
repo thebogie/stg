@@ -19,11 +19,10 @@ pub fn owned_tab(props: &OwnedTabProps) -> Html {
                             {"Opponents you regularly beat—keep the streak alive."}
                         </p>
                     </div>
-                    <div class="text-4xl">{"💪"}</div>
                 </div>
                 { if let Some(opponents) = &props.opponents_i_beat {
                     if opponents.is_empty() {
-                        html! { <p class="text-gray-600 text-center py-8">{"No dominated opponents yet. Start winning some contests! 💪"}</p> }
+                        html! { <p class="text-gray-600 text-center py-8">{"No dominated opponents yet. Start winning some contests."}</p> }
                     } else {
                         html! {
                             <div class="overflow-x-auto rounded-lg shadow">

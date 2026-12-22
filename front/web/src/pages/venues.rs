@@ -1,4 +1,5 @@
 use crate::api::venues::{get_all_venues, search_venues};
+use crate::components::user_feedback::{ListSkeleton, LoadError};
 use crate::Route;
 use shared::VenueDto;
 use yew::prelude::*;
@@ -97,9 +98,12 @@ pub fn venues() -> Html {
 
     html! {
         <div class="min-h-screen bg-gray-50">
-            <header class="app-bar-material p-4 sticky top-0 z-40 bg-white shadow-sm">
+            <header class="app-bar-material p-4">
                 <div class="container mx-auto flex justify-between items-center flex-wrap gap-3">
-                    <h1 class="text-xl font-medium">{"Venues"}</h1>
+                    <div>
+                        <h1 class="stg-heading text-2xl">{"Venues"}</h1>
+                        <p class="text-sm text-muted">{"Find the tables where club contests happen."}</p>
+                    </div>
                 </div>
             </header>
 
@@ -142,16 +146,17 @@ pub fn venues() -> Html {
                     }
                 </div>
 
-                if let Some(err) = &*error {
-                    <div class="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
-                        <div class="flex">
-                            <div class="text-red-400">{"⚠️"}</div>
-                            <div class="ml-3">
-                                <h3 class="text-sm font-medium text-red-800">{"Error"}</h3>
-                                <div class="mt-1 text-sm text-red-700">{err}</div>
-                            </div>
-                        </div>
-                    </div>
+                if *loading {
+                    <ListSkeleton rows={8} />
+                } else if let Some(err) = &*error {
+                    <LoadError
+                        resource="venues"
+                        detail={err.clone()}
+                        on_retry={{
+                            let perform_search = perform_search.clone();
+                            Callback::from(move |_| perform_search.emit(()))
+                        }}
+                    />
                 } else {
                     <div class="bg-white rounded-lg shadow-sm overflow-hidden">
                         <div class="overflow-x-auto">

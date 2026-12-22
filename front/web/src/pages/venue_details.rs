@@ -281,7 +281,7 @@ pub fn venue_details(props: &VenueDetailsProps) -> Html {
                             <span>{"←"}</span>
                             <span>{"Back"}</span>
                         </button>
-                        <h1 class="text-xl font-medium">{&venue_data.display_name}</h1>
+                        <h1 class="stg-heading text-xl">{&venue_data.display_name}</h1>
                         <div class="flex gap-2">
                             if auth.state.player.as_ref().map_or(false, |p| p.is_admin) {
                                 if *editing {
@@ -513,7 +513,6 @@ pub fn venue_details(props: &VenueDetailsProps) -> Html {
                                         onclick={on_create_contest.clone()}
                                         class="inline-flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
                                     >
-                                        <span class="mr-2">{"🏆"}</span>
                                         {"Record First Contest"}
                                     </button>
                                 </div>

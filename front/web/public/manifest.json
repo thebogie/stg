@@ -1,11 +1,11 @@
 {
-  "name": "STG - Tournament Management",
+  "name": "STG – Smack Talk Gaming",
   "short_name": "STG",
-  "description": "Create and manage your contests with ease. Professional tournament management made simple.",
+  "description": "Record contests, browse history, and follow player ratings.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#2563eb",
+  "background_color": "#f3eee4",
+  "theme_color": "#16382c",
   "orientation": "portrait-primary",
   "icons": [
     {

@@ -11,6 +11,8 @@ use std::sync::Arc;
 use surrealdb::types::SurrealValue;
 
 /// Row shape from SurrealDB SELECT * FROM player. Id is a RecordId in responses.
+/// SurrealValue reads DB keys, so camelCase fields need `#[surreal(rename)]`; serde aliases
+/// alone leave `isAdmin`/`createdAt`/`isActive` unset and `row_to_player` then defaults them.
 #[derive(serde::Deserialize, serde::Serialize, surrealdb::types::SurrealValue)]
 struct PlayerRow {
     // We intentionally SELECT id as a string to avoid SDK RecordId wrapper/backtick variations.
@@ -21,10 +23,13 @@ struct PlayerRow {
     email: Option<String>,
     password: Option<String>,
     #[serde(alias = "createdAt")]
+    #[surreal(rename = "createdAt")]
     created_at: Option<String>,
     #[serde(alias = "isAdmin")]
+    #[surreal(rename = "isAdmin")]
     is_admin: Option<bool>,
     #[serde(alias = "isActive")]
+    #[surreal(rename = "isActive")]
     is_active: Option<bool>,
 }
 

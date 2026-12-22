@@ -12,7 +12,9 @@ use crate::components::profile::profile_tabs::ProfileTabs;
 use crate::components::profile::ratings_tab::RatingsTab;
 use crate::components::profile::settings_tab::SettingsTab;
 use crate::components::profile::trends_tab::TrendsTab;
+use crate::components::user_feedback::user_facing_load_error;
 use crate::hooks::use_profile_data;
+use crate::Route;
 use chrono::DateTime;
 use js_sys::encode_uri_component;
 use serde_json::Value;
@@ -23,6 +25,7 @@ use wasm_bindgen_futures::spawn_local;
 use web_sys::console;
 use yew::prelude::*;
 use yew::use_effect_with;
+use yew_router::prelude::*;
 
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
@@ -341,6 +344,7 @@ pub enum ProfileTab {
 #[function_component(ProfilePage)]
 pub fn profile_page(props: &ProfilePageProps) -> Html {
     let auth_context = use_context::<AuthContext>().expect("AuthContext not found");
+    let navigator = use_navigator().unwrap();
     let viewing_other_player = props.player_id.is_some();
     let player_id_override = props.player_id.clone();
     // Restore last selected tab from LocalStorage, default to Ratings
@@ -627,10 +631,10 @@ pub fn profile_page(props: &ProfilePageProps) -> Html {
             <div class="min-h-screen bg-gray-50 flex items-center justify-center">
                 <div class="text-center">
                     <div class="text-red-600 text-6xl mb-4">{"⚠️"}</div>
-                    <h1 class="text-2xl font-bold text-gray-900 mb-2">{"Error Loading Profile"}</h1>
-                    <p class="text-gray-600 mb-4">{error_msg}</p>
+                    <h1 class="text-2xl font-bold text-gray-900 mb-2">{"Could not load your profile"}</h1>
+                    <p class="text-gray-600 mb-4">{user_facing_load_error("your profile", error_msg)}</p>
                     <button
-                        class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
+                        class="stg-btn"
                         onclick={Callback::from(|_| {
                             gloo_utils::window().location().reload().unwrap();
                         })}
@@ -646,7 +650,7 @@ pub fn profile_page(props: &ProfilePageProps) -> Html {
                 <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
                     // Header
                     <div class="mb-8">
-                        <h1 class="text-3xl font-bold text-gray-900">
+                        <h1 class="stg-heading">
                             {match (*data.display_label).as_ref() {
                                 Some(label) => format!("Player Profile — {}", label),
                                 None => if viewing_other_player {
@@ -664,6 +668,63 @@ pub fn profile_page(props: &ProfilePageProps) -> Html {
                             }}
                         </p>
                     </div>
+
+                    if !viewing_other_player
+                        && !*loading
+                        && data
+                            .core_stats
+                            .as_ref()
+                            .map(|stats| stats.total_contests == 0)
+                            .unwrap_or(true)
+                    {
+                        <div class="mb-8 stg-card p-5 sm:p-6">
+                            <h2 class="font-serif text-lg font-semibold text-ink">{"Get started"}</h2>
+                            <p class="mt-1 text-sm text-gray-600">
+                                {"Three quick steps before your first recorded contest."}
+                            </p>
+                            <ol class="mt-4 space-y-3">
+                                <li class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                    <span class="text-sm text-gray-800">{"1. Confirm your handle"}</span>
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center justify-center px-3 py-2 text-sm font-medium text-blue-700 bg-blue-50 rounded-md hover:bg-blue-100"
+                                        onclick={{
+                                            let current_tab = current_tab.clone();
+                                            Callback::from(move |_| current_tab.set(ProfileTab::Settings))
+                                        }}
+                                    >
+                                        {"Open settings"}
+                                    </button>
+                                </li>
+                                <li class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                    <span class="text-sm text-gray-800">{"2. Find a venue"}</span>
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center justify-center px-3 py-2 text-sm font-medium text-blue-700 bg-blue-50 rounded-md hover:bg-blue-100"
+                                        onclick={{
+                                            let navigator = navigator.clone();
+                                            Callback::from(move |_| navigator.push(&Route::Venues))
+                                        }}
+                                    >
+                                        {"Browse venues"}
+                                    </button>
+                                </li>
+                                <li class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                    <span class="text-sm text-gray-800">{"3. Record a first contest"}</span>
+                                    <button
+                                        type="button"
+                                        class="stg-btn"
+                                        onclick={{
+                                            let navigator = navigator.clone();
+                                            Callback::from(move |_| navigator.push(&Route::Contest))
+                                        }}
+                                    >
+                                        {"Record contest"}
+                                    </button>
+                                </li>
+                            </ol>
+                        </div>
+                    }
 
                     // Profile Tabs
                     <ProfileTabs

@@ -1,19 +1,88 @@
 use crate::analytics::events::{track_cta_create_contest_click, track_login_click};
+use crate::api::contests::{contest_key_from_any, search_contests, ContestSearchItem};
 use crate::auth::AuthContext;
+use crate::components::user_feedback::{ListSkeleton, LoadError};
 use crate::Route;
+use wasm_bindgen_futures::spawn_local;
 use yew::prelude::*;
 use yew_router::prelude::*;
+
+fn contest_games_label(contest: &ContestSearchItem) -> String {
+    let names: Vec<String> = contest
+        .games
+        .iter()
+        .filter_map(|game| {
+            game.get("name")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        })
+        .collect();
+    if names.is_empty() {
+        "Game night".to_string()
+    } else {
+        names.join(", ")
+    }
+}
+
+fn contest_venue_label(contest: &ContestSearchItem) -> String {
+    contest
+        .venue
+        .as_ref()
+        .and_then(|venue| venue.get("name").and_then(|v| v.as_str()))
+        .unwrap_or("Venue TBD")
+        .to_string()
+}
 
 #[function_component(Home)]
 pub fn home() -> Html {
     let auth = use_context::<AuthContext>().expect("Auth context not found");
     let navigator = use_navigator().unwrap();
+    let recent = use_state(|| None::<Vec<ContestSearchItem>>);
+    let loading = use_state(|| true);
+    let error = use_state(|| None::<String>);
+    let retry_tick = use_state(|| 0u32);
 
-    let on_get_started = {
+    {
+        let recent = recent.clone();
+        let loading = loading.clone();
+        let error = error.clone();
+        let retry_tick = *retry_tick;
+        let signed_in = auth.state.player.is_some();
+        use_effect_with((retry_tick, signed_in), move |(_, signed_in)| {
+            if *signed_in {
+                loading.set(true);
+                error.set(None);
+                spawn_local(async move {
+                    let params = [
+                        ("scope", "all".to_string()),
+                        ("page", "1".to_string()),
+                        ("page_size", "5".to_string()),
+                        ("sort_by", "start".to_string()),
+                        ("sort_dir", "desc".to_string()),
+                    ];
+                    match search_contests(&params).await {
+                        Ok(results) => {
+                            recent.set(Some(results.items));
+                            loading.set(false);
+                        }
+                        Err(e) => {
+                            error.set(Some(e));
+                            loading.set(false);
+                        }
+                    }
+                });
+            } else {
+                loading.set(false);
+            }
+            || ()
+        });
+    }
+
+    let on_record = {
         let navigator = navigator.clone();
         Callback::from(move |_| {
             track_cta_create_contest_click("hero");
-            navigator.push(&Route::Contests);
+            navigator.push(&Route::Contest);
         })
     };
 
@@ -25,209 +94,111 @@ pub fn home() -> Html {
         })
     };
 
-    let on_view_profile = {
+    let on_leaderboards = {
         let navigator = navigator.clone();
         Callback::from(move |_| {
-            navigator.push(&Route::Profile);
+            navigator.push(&Route::Leaderboards);
+        })
+    };
+
+    let on_contests = {
+        let navigator = navigator.clone();
+        Callback::from(move |_| {
+            navigator.push(&Route::Contests);
         })
     };
 
     html! {
-        <div class="home-page min-h-screen bg-gradient-to-br from-blue-50 via-white to-indigo-50">
-            // Hero Section
-            <div class="relative overflow-hidden">
-                <div class="container mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20">
-                    <div class="text-center max-w-4xl mx-auto">
-                        // Main heading with responsive typography
-                        <h1 class="text-3xl sm:text-4xl lg:text-5xl xl:text-6xl font-bold text-gray-900 mb-6 sm:mb-8 leading-tight">
-                            <span class="bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
-                                {"Welcome to STG"}
-                            </span>
-                        </h1>
-
-                        // Subtitle with better mobile spacing
-                        <p class="text-lg sm:text-xl lg:text-2xl text-gray-600 mb-8 sm:mb-12 leading-relaxed max-w-3xl mx-auto">
-                            {"Record contests and manage your tournament history with ease. "}
-                            <span class="font-medium text-gray-800">{"Professional tournament management made simple."}</span>
-                        </p>
-
-                        // Action buttons with mobile-optimized layout
+        <div class="stg-page">
+            <div class="stg-page-inner">
+                <div class="stg-card p-6 sm:p-8 mb-8">
+                    <p class="text-sm font-semibold tracking-wide uppercase text-felt mb-2">{"Smack Talk Gaming"}</p>
+                    <h1 class="stg-heading mb-3">{"Log the games you actually played"}</h1>
+                    <p class="text-muted text-lg max-w-2xl mb-6">
+                        {"STG is a club contest log. Record venue, games, players, and outcomes after the table is done, then follow ratings and history."}
+                    </p>
+                    <div class="flex flex-col sm:flex-row gap-3">
                         if auth.state.player.is_some() {
-                            <div class="flex flex-col sm:flex-row gap-4 sm:gap-6 justify-center items-center">
-                                <button
-                                    onclick={on_get_started.clone()}
-                                    class="w-full sm:w-auto inline-flex items-center justify-center px-8 py-4 text-lg font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200 active:scale-95 min-h-[56px]"
-                                >
-                                    <span class="mr-2 text-xl">{"🏆"}</span>
-                                    {"Record Contest"}
-                                </button>
-                                <button
-                                    onclick={on_view_profile.clone()}
-                                    class="w-full sm:w-auto inline-flex items-center justify-center px-8 py-4 text-lg font-semibold text-blue-600 bg-white border-2 border-blue-200 rounded-xl shadow-lg hover:shadow-xl hover:bg-blue-50 transform hover:-translate-y-1 transition-all duration-200 active:scale-95 min-h-[56px]"
-                                >
-                                    <span class="mr-2 text-xl">{"👤"}</span>
-                                    {"View Profile"}
-                                </button>
-                            </div>
+                            <button onclick={on_record} class="stg-btn px-6">
+                                {"Record contest"}
+                            </button>
+                            <button onclick={on_contests} class="stg-btn-secondary px-6">
+                                {"Browse contests"}
+                            </button>
                         } else {
-                            <div class="flex flex-col sm:flex-row gap-4 sm:gap-6 justify-center items-center">
-                                <button
-                                    onclick={on_login.clone()}
-                                    class="w-full sm:w-auto inline-flex items-center justify-center px-8 py-4 text-lg font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200 active:scale-95 min-h-[56px]"
-                                >
-                                    <span class="mr-2 text-xl">{"🔐"}</span>
-                                    {"Log in"}
-                                </button>
-                            </div>
+                            <button onclick={on_login} class="stg-btn px-6">
+                                {"Log in"}
+                            </button>
+                        }
+                        <button onclick={on_leaderboards} class="stg-btn-secondary px-6">
+                            {"Leaderboards"}
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+                    <div class="stg-card p-5">
+                        <h2 class="font-serif text-xl font-semibold text-ink mb-2">{"Record after play"}</h2>
+                        <p class="text-sm text-muted">{"Add the venue, games, players, and finishing order once the session is over."}</p>
+                    </div>
+                    <div class="stg-card p-5">
+                        <h2 class="font-serif text-xl font-semibold text-ink mb-2">{"Keep club history"}</h2>
+                        <p class="text-sm text-muted">{"Find past contests by game, venue, or player and open a contest for the full result."}</p>
+                    </div>
+                    <div class="stg-card p-5">
+                        <h2 class="font-serif text-xl font-semibold text-ink mb-2">{"Follow ratings"}</h2>
+                        <p class="text-sm text-muted">{"Leaderboards rank players within a category. Scores stay tied to each game."}</p>
+                    </div>
+                </div>
+
+                if auth.state.player.is_some() {
+                    <div class="stg-card p-5 sm:p-6">
+                        <div class="flex items-center justify-between gap-3 mb-4">
+                            <h2 class="font-serif text-2xl font-semibold text-ink">{"Recent contests"}</h2>
+                            <Link<Route> to={Route::Contests} classes="text-sm font-semibold text-felt hover:text-felt-700">
+                                {"View all"}
+                            </Link<Route>>
+                        </div>
+                        if *loading {
+                            <ListSkeleton rows={4} />
+                        } else if let Some(err) = &*error {
+                            <LoadError
+                                resource="recent contests"
+                                detail={err.clone()}
+                                on_retry={{
+                                    let retry_tick = retry_tick.clone();
+                                    Callback::from(move |_| retry_tick.set(*retry_tick + 1))
+                                }}
+                            />
+                        } else if let Some(items) = &*recent {
+                            if items.is_empty() {
+                                <p class="text-muted">{"No contests recorded yet. Record the first one after your next game."}</p>
+                            } else {
+                                <ul class="divide-y divide-[#e4d9c5]">
+                                    {for items.iter().map(|contest| {
+                                        let key = contest_key_from_any(&contest.id);
+                                        html! {
+                                            <li class="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+                                                <div>
+                                                    <Link<Route>
+                                                        to={Route::ContestDetails { contest_id: key }}
+                                                        classes="font-semibold text-ink hover:text-felt"
+                                                    >
+                                                        {contest.name.clone()}
+                                                    </Link<Route>>
+                                                    <p class="text-sm text-muted">
+                                                        {format!("{} · {}", contest_games_label(contest), contest_venue_label(contest))}
+                                                    </p>
+                                                </div>
+                                                <span class="text-xs text-muted">{contest.start.clone()}</span>
+                                            </li>
+                                        }
+                                    })}
+                                </ul>
+                            }
                         }
                     </div>
-                </div>
-            </div>
-
-            // Social Proof Section
-            <div class="py-10 sm:py-12 bg-white">
-                <div class="container mx-auto px-4 sm:px-6 lg:px-8">
-                    <div class="text-center mb-6 sm:mb-8">
-                        <p class="text-sm sm:text-base uppercase tracking-wide text-gray-500">{"Trusted by organizers at"}</p>
-                    </div>
-                    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-6 sm:gap-8 items-center opacity-80">
-                        <div class="flex justify-center"><span class="text-gray-500 text-xl sm:text-2xl">{"Acme Sports"}</span></div>
-                        <div class="flex justify-center"><span class="text-gray-500 text-xl sm:text-2xl">{"Northwind"}</span></div>
-                        <div class="flex justify-center"><span class="text-gray-500 text-xl sm:text-2xl">{"Contoso"}</span></div>
-                        <div class="flex justify-center"><span class="text-gray-500 text-xl sm:text-2xl">{"Globex"}</span></div>
-                        <div class="flex justify-center"><span class="text-gray-500 text-xl sm:text-2xl">{"Umbrella"}</span></div>
-                    </div>
-                </div>
-            </div>
-
-            // Features Section
-            <div class="py-12 sm:py-16 lg:py-20 bg-white">
-                <div class="container mx-auto px-4 sm:px-6 lg:px-8">
-                    <div class="text-center mb-12 sm:mb-16">
-                        <h2 class="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-900 mb-4">
-                            {"Why Choose STG?"}
-                        </h2>
-                        <p class="text-lg text-gray-600 max-w-2xl mx-auto">
-                            {"Everything you need to run successful tournaments and contests"}
-                        </p>
-                    </div>
-
-                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
-                        // Feature Card 1
-                        <div class="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-2xl p-6 sm:p-8 text-center hover:shadow-lg transition-all duration-200 transform hover:-translate-y-1">
-                            <div class="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4 sm:mb-6">
-                                <span class="text-2xl sm:text-3xl">{"🏆"}</span>
-                            </div>
-                            <h3 class="text-xl sm:text-2xl font-semibold text-gray-900 mb-3">{"Record contests easily"}</h3>
-                            <p class="text-gray-600 leading-relaxed">
-                                {"Log game results after play with venue, players, and scores in minutes"}
-                            </p>
-                        </div>
-
-                        // Feature Card 2
-                        <div class="bg-gradient-to-br from-green-50 to-emerald-50 rounded-2xl p-6 sm:p-8 text-center hover:shadow-lg transition-all duration-200 transform hover:-translate-y-1">
-                            <div class="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4 sm:mb-6">
-                                <span class="text-2xl sm:text-3xl">{"📍"}</span>
-                            </div>
-                            <h3 class="text-xl sm:text-2xl font-semibold text-gray-900 mb-3">{"Venue Management"}</h3>
-                            <p class="text-gray-600 leading-relaxed">
-                                {"Organize venues and locations for your events with ease"}
-                            </p>
-                        </div>
-
-                        // Feature Card 3
-                        <div class="bg-gradient-to-br from-purple-50 to-violet-50 rounded-2xl p-6 sm:p-8 text-center hover:shadow-lg transition-all duration-200 transform hover:-translate-y-1">
-                            <div class="w-16 h-16 bg-purple-100 rounded-full flex items-center justify-center mx-auto mb-4 sm:mb-6">
-                                <span class="text-2xl sm:text-3xl">{"🎮"}</span>
-                            </div>
-                            <h3 class="text-xl sm:text-2xl font-semibold text-gray-900 mb-3">{"Game Integration"}</h3>
-                            <p class="text-gray-600 leading-relaxed">
-                                {"Seamlessly integrate games and track results in real-time"}
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            // Product Preview Section
-            <div class="py-12 sm:py-16 bg-gray-50">
-                <div class="container mx-auto px-4 sm:px-6 lg:px-8">
-                    <div class="text-center mb-8 sm:mb-12">
-                        <h2 class="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-900 mb-3">{"See it in action"}</h2>
-                        <p class="text-lg text-gray-600 max-w-2xl mx-auto">{"A quick look at how organizing feels in STG"}</p>
-                    </div>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
-                        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                            <div class="aspect-[16/10] bg-gradient-to-br from-gray-50 to-gray-100" loading="lazy"></div>
-                            <div class="p-4 sm:p-6">
-                                <h3 class="text-lg font-semibold text-gray-900 mb-2">{"Record a contest"}</h3>
-                                <p class="text-gray-600">{"Enter venue, game, players, and outcomes after your session."}</p>
-                            </div>
-                        </div>
-                        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                            <div class="aspect-[16/10] bg-gradient-to-br from-gray-50 to-gray-100" loading="lazy"></div>
-                            <div class="p-4 sm:p-6">
-                                <h3 class="text-lg font-semibold text-gray-900 mb-2">{"Start Contest (app)"}</h3>
-                                <p class="text-gray-600">{"Run live turn order at the table with the STG app and ESP32 displays."}</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            // Trust & Compliance Section
-            <div class="py-10 sm:py-12 bg-white">
-                <div class="container mx-auto px-4 sm:px-6 lg:px-8">
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 text-center">
-                        <div class="rounded-xl border border-gray-100 p-4 sm:p-6">
-                            <div class="text-2xl mb-1">{"🔒"}</div>
-                            <p class="text-sm text-gray-600">{"Secure by design"}</p>
-                        </div>
-                        <div class="rounded-xl border border-gray-100 p-4 sm:p-6">
-                            <div class="text-2xl mb-1">{"⚡"}</div>
-                            <p class="text-sm text-gray-600">{"Fast & responsive"}</p>
-                        </div>
-                        <div class="rounded-xl border border-gray-100 p-4 sm:p-6">
-                            <div class="text-2xl mb-1">{"🧩"}</div>
-                            <p class="text-sm text-gray-600">{"Integrations ready"}</p>
-                        </div>
-                        <div class="rounded-xl border border-gray-100 p-4 sm:p-6">
-                            <div class="text-2xl mb-1">{"🌙"}</div>
-                            <p class="text-sm text-gray-600">{"Dark mode friendly"}</p>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-
-
-            // Call to Action Section
-            <div class="py-12 sm:py-16 bg-gray-50">
-                <div class="container mx-auto px-4 sm:px-6 lg:px-8 text-center">
-                    <h2 class="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-900 mb-4">
-                        {"Ready to Get Started?"}
-                    </h2>
-                    <p class="text-lg text-gray-600 mb-8 max-w-2xl mx-auto">
-                        {"Join thousands of organizers who trust STG for their tournament management needs"}
-                    </p>
-                    if auth.state.player.is_some() {
-                        <button
-                            onclick={on_get_started.clone()}
-                            class="inline-flex items-center justify-center px-8 py-4 text-lg font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200 active:scale-95 min-h-[56px]"
-                        >
-                            <span class="mr-2 text-xl">{"🚀"}</span>
-                            {"Record Your First Contest"}
-                        </button>
-                    } else {
-                        <button
-                            onclick={on_login.clone()}
-                            class="inline-flex items-center justify-center px-8 py-4 text-lg font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200 active:scale-95 min-h-[56px]"
-                        >
-                            <span class="mr-2 text-xl">{"🔐"}</span>
-                            {"Log in to get started"}
-                        </button>
-                    }
-                </div>
+                }
             </div>
         </div>
     }

@@ -211,7 +211,6 @@ pub fn comparison_tab(props: &ComparisonTabProps) -> Html {
                             {"Compare your key metrics to top peers from the leaderboard."}
                         </p>
                     </div>
-                    <div class="text-4xl">{"🧭"}</div>
                 </div>
 
                 {status}

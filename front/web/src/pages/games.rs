@@ -1,4 +1,5 @@
 use crate::api::games::{get_all_games, search_games};
+use crate::components::user_feedback::{ListSkeleton, LoadError};
 use crate::Route;
 use shared::dto::game::GameDto;
 use wasm_bindgen_futures::spawn_local;
@@ -111,6 +112,39 @@ pub fn games() -> Html {
         });
     }
 
+    let retry_load = {
+        let query = query.clone();
+        let loading = loading.clone();
+        let error = error.clone();
+        let games = games.clone();
+        Callback::from(move |_| {
+            let search_query = (*query).clone();
+            loading.set(true);
+            error.set(None);
+            let loading = loading.clone();
+            let error = error.clone();
+            let games = games.clone();
+            spawn_local(async move {
+                let result = if search_query.is_empty() {
+                    get_all_games().await
+                } else {
+                    search_games(&search_query).await
+                };
+                loading.set(false);
+                match result {
+                    Ok(game_list) => {
+                        games.set(Some(game_list));
+                        error.set(None);
+                    }
+                    Err(e) => {
+                        error.set(Some(e));
+                        games.set(None);
+                    }
+                }
+            });
+        })
+    };
+
     // Filter chips
     let filter_chips = if !query.is_empty() {
         html! {
@@ -128,7 +162,7 @@ pub fn games() -> Html {
         <div class="min-h-screen bg-gray-50">
             <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
                 <div class="mb-8">
-                    <h1 class="text-3xl font-bold text-gray-900">{"🎮 Games"}</h1>
+                    <h1 class="stg-heading">{"Games"}</h1>
                     <p class="mt-2 text-gray-600">{"Browse and search games in your collection"}</p>
                 </div>
 
@@ -170,20 +204,13 @@ pub fn games() -> Html {
                 // Results
                 <div class="bg-white shadow rounded-lg">
                     if *loading {
-                        <div class="p-8 text-center">
-                            <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-                            <p class="mt-2 text-gray-600">{"Loading games..."}</p>
-                        </div>
+                        <ListSkeleton rows={8} />
                     } else if let Some(error_msg) = &*error {
-                        <div class="p-8 text-center">
-                            <div class="text-red-600 mb-2">
-                                <svg class="mx-auto h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" />
-                                </svg>
-                            </div>
-                            <h3 class="text-lg font-medium text-gray-900 mb-2">{"Error Loading Games"}</h3>
-                            <p class="text-gray-500">{error_msg}</p>
-                        </div>
+                        <LoadError
+                            resource="games"
+                            detail={error_msg.clone()}
+                            on_retry={retry_load.clone()}
+                        />
                     } else if let Some(game_list) = &*games {
                         if game_list.is_empty() {
                             <div class="p-8 text-center">

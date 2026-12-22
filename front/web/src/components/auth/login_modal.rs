@@ -117,9 +117,9 @@ pub fn login_modal(props: &LoginModalProps) -> Html {
 
     html! {
         <div class="fixed inset-0 bg-black bg-opacity-50 backdrop-blur-sm flex items-center justify-center z-50" onclick={on_overlay_click}>
-            <div class="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 transform transition-all" onclick={|e: MouseEvent| e.stop_propagation()}>
-                <div class="flex justify-between items-center p-6 border-b border-gray-200">
-                    <h2 class="text-2xl font-semibold text-gray-800">{"Login"}</h2>
+            <div class="stg-card shadow-xl w-full max-w-md mx-4 transform transition-all" onclick={|e: MouseEvent| e.stop_propagation()}>
+                <div class="flex justify-between items-center p-6 border-b border-[#e4d9c5]">
+                    <h2 class="font-serif text-2xl font-semibold text-ink">{"Log in"}</h2>
                     <button
                         class="text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-full p-2 transition-colors duration-200"
                         onclick={on_close_click}
@@ -163,7 +163,7 @@ pub fn login_modal(props: &LoginModalProps) -> Html {
                         <button
                             type="submit"
                             disabled={*loading}
-                            class="w-full mt-6 px-4 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transform hover:-translate-y-0.5 transition-all duration-200 disabled:bg-gray-400 disabled:cursor-not-allowed disabled:transform-none"
+                            class="stg-btn w-full mt-6 disabled:opacity-50"
                         >
                             if *loading {
                                 <span class="flex items-center justify-center">

@@ -5,6 +5,7 @@ use crate::api::games::{get_all_games, search_games};
 use crate::api::players::search_players;
 use crate::api::venues::get_all_venues;
 use crate::auth::AuthContext;
+use crate::components::user_feedback::{ListSkeleton, LoadError};
 use crate::pages::contest::CONTEST_SUBMITTED_MODERATION_FLASH;
 use crate::Route;
 use chrono::DateTime;
@@ -919,16 +920,18 @@ pub fn contests(props: &ContestsProps) -> Html {
 
     html! {
         <div class="min-h-screen bg-gray-50">
-            <header class="app-bar-material p-4 sticky top-0 z-40 bg-white shadow-sm">
+            <header class="app-bar-material p-4">
                 <div class="container mx-auto flex justify-between items-center flex-wrap gap-3">
-                    <h1 class="text-xl font-medium">{"Contests"}</h1>
+                    <div>
+                        <h1 class="stg-heading text-2xl">{"Contests"}</h1>
+                        <p class="text-sm text-muted">{"Search club history, then open a contest for the full result."}</p>
+                    </div>
                     if auth.state.player.is_some() {
                         <button
                             onclick={on_create_contest.clone()}
-                            class="inline-flex items-center justify-center px-6 py-3 text-base font-semibold btn-material-primary shadow-md"
+                            class="stg-btn px-6"
                         >
-                            <span class="mr-2">{"➕"}</span>
-                            {"Record Contest"}
+                            {"Record contest"}
                         </button>
                     }
                 </div>
@@ -941,9 +944,9 @@ pub fn contests(props: &ContestsProps) -> Html {
                     </div>
                 }
                 // AI: Ask STG (MVP)
-                <div class="bg-white rounded-lg shadow-sm p-4 mb-6 border border-gray-100">
+                <div class="stg-card p-4 mb-6">
                     <div class="flex items-center justify-between gap-3 mb-3">
-                        <h2 class="text-sm font-semibold text-gray-800">{"Ask STG"}</h2>
+                        <h2 class="text-sm font-semibold text-ink">{"Ask STG"}</h2>
                         <div class="flex items-center gap-2">
                             <label class="inline-flex items-center gap-2 text-xs text-gray-600">
                                 <input
@@ -1219,20 +1222,22 @@ pub fn contests(props: &ContestsProps) -> Html {
                 </div>
 
                 // Results
-                if let Some(error) = &*error {
-                    <div class="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
-                        <div class="flex">
-                            <div class="text-red-400">{"⚠️"}</div>
-                            <div class="ml-3">
-                                <h3 class="text-sm font-medium text-red-800">{"Error"}</h3>
-                                <div class="mt-1 text-sm text-red-700">{error}</div>
-                            </div>
-                        </div>
-                    </div>
+                if *loading && search_results.is_none() {
+                    <ListSkeleton rows={8} />
+                } else if let Some(error) = &*error {
+                    <LoadError
+                        resource="contests"
+                        detail={error.clone()}
+                        on_retry={{
+                            let perform_search = perform_search.clone();
+                            let search_state = search_state.clone();
+                            Callback::from(move |_| perform_search.emit((*search_state).clone()))
+                        }}
+                    />
                 } else if let Some(results) = &*search_results {
                     if results.items.is_empty() {
                         <div class="bg-white rounded-lg shadow-sm p-12 text-center">
-                            <div class="text-6xl mb-4">{"🏆"}</div>
+                            <div class="text-sm font-semibold uppercase tracking-wide text-brass mb-4">{"No results"}</div>
                             <h2 class="text-2xl font-bold text-gray-900 mb-4">{"No Contests Found"}</h2>
                             <p class="text-gray-600 mb-6">
                                 {"No contests match your search criteria. Try adjusting your filters or record a new contest."}
@@ -1240,9 +1245,8 @@ pub fn contests(props: &ContestsProps) -> Html {
                             if auth.state.player.is_some() {
                                 <button
                                     onclick={on_create_contest.clone()}
-                                    class="inline-flex items-center justify-center px-6 py-3 text-lg font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200"
+                                    class="stg-btn px-6"
                                 >
-                                    <span class="mr-2 text-xl">{"🚀"}</span>
                                     {"Record Contest"}
                                 </button>
                             }

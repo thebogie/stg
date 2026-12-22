@@ -181,7 +181,6 @@ pub fn game_performance_tab(props: &GamePerformanceTabProps) -> Html {
                             {"Your performance across all games with sorting and pagination."}
                         </p>
                     </div>
-                    <div class="text-4xl">{"🎮"}</div>
                 </div>
 
                 {if *detail_loading {
@@ -369,7 +368,7 @@ pub fn game_performance_tab(props: &GamePerformanceTabProps) -> Html {
             <ContestsModal
                 is_open={*game_contests_open}
                 on_close={Callback::from(move |_| game_contests_open.set(false))}
-                title={format!("🎮 Contests for {}", (*selected_game_name).clone())}
+                title={format!("Contests for {}", (*selected_game_name).clone())}
                 subtitle={Some::<String>("Click any contest to view details".to_string())}
                 contests={(*selected_game_contests).clone()}
                 loading={*game_contests_loading}

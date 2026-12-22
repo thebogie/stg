@@ -13,13 +13,12 @@ A comprehensive gaming platform built with Rust for managing tournaments, compet
 
 ### Authentication & User Management
 - **Player Registration & Login**: Secure user account creation and authentication
-- **Session Management**: Redis-based session storage with secure cookies
+- **Session Management**: Redis-based session storage. The web app keeps the session id in localStorage and sends it as `Authorization: Bearer <session_id>`.
 - **Profile Updates**: Players can update their email, handle, and password
 - **Security Features**: 
   - Argon2 password hashing
-  - CSRF protection
   - Rate limiting on login attempts
-  - Secure session cookies
+  - Session ids stored in Redis with a one-hour TTL
 
 ## API Endpoints
 
@@ -45,7 +44,7 @@ A comprehensive gaming platform built with Rust for managing tournaments, compet
 - **Database**: SurrealDB (document database)
 - **Cache**: Redis for session storage
 - **Frontend**: WebAssembly with Yew (`front/web`); Tauri desktop/mobile (`front/tauri`)
-- **Authentication**: Session-based with secure cookies
+- **Authentication**: Session-based with Bearer session ids
 - **Password Security**: Argon2 (or bcrypt) hashing
 
 ## Getting Started
@@ -134,11 +133,9 @@ cargo nextest run -p backend     # backend unit tests
 ## Security
 
 - All passwords are hashed using Argon2
-- Session cookies are HTTP-only and secure
-- CSRF protection enabled
+- Session ids are stored in Redis and sent by the client as Bearer tokens
 - Rate limiting on authentication endpoints
 - Input validation on all endpoints
-- Secure cookie settings for production
 
 ## Contributing
 

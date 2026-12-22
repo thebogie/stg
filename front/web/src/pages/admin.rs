@@ -90,7 +90,6 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
                     <p>{"You don't have permission to access this page."}</p>
                 </div>
                 <div class="access-denied">
-                    <div class="denied-icon">{"🚫"}</div>
                     <h2>{"Administrator Access Required"}</h2>
                     <p>{"This page is restricted to users with administrative privileges."}</p>
                     <a href="/profile" class="back-link">{"← Back to Profile"}</a>
@@ -928,12 +927,11 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
             <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
                 <div class="mb-8 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
                     <div class="min-w-0">
-                        <h1 class="text-3xl font-bold text-gray-900">{"👑 Administrator Dashboard"}</h1>
+                        <h1 class="stg-heading">{"Administrator Dashboard"}</h1>
                         <p class="mt-2 text-gray-600">{"System management, monitoring, and administrative tools"}</p>
                     </div>
                     <div class="flex-shrink-0">
-                        <span class="inline-flex items-center px-3 py-1.5 text-sm font-semibold bg-yellow-400 text-yellow-900 rounded-full shadow-sm border border-yellow-500">
-                            <span class="mr-2">{"👑"}</span>
+                        <span class="inline-flex items-center px-3 py-1.5 text-sm font-semibold bg-brass text-felt-dark rounded-full">
                             {"Admin"}
                         </span>
                     </div>
@@ -945,61 +943,61 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
                         class={classes!(
                             "flex-none", "sm:flex-1", "px-4", "py-3", "text-sm", "font-medium", "rounded-md",
                             "transition-all", "duration-200", "whitespace-nowrap",
-                            if *current_tab == AdminTab::Dashboard { "bg-yellow-500 text-yellow-950 shadow-sm" } else { "text-gray-600 hover:text-gray-900 hover:bg-gray-50" }
+                            if *current_tab == AdminTab::Dashboard { "bg-felt text-white shadow-sm" } else { "text-gray-600 hover:text-gray-900 hover:bg-gray-50" }
                         )}
                         onclick={on_tab_click.clone().reform(|_| AdminTab::Dashboard)}
                     >
-                        {"📊 Dashboard"}
+                        {"Dashboard"}
                     </button>
                     <button
                         class={classes!(
                             "flex-none", "sm:flex-1", "px-4", "py-3", "text-sm", "font-medium", "rounded-md",
                             "transition-all", "duration-200", "whitespace-nowrap",
-                            if *current_tab == AdminTab::Contests { "bg-yellow-500 text-yellow-950 shadow-sm" } else { "text-gray-600 hover:text-gray-900 hover:bg-gray-50" }
+                            if *current_tab == AdminTab::Contests { "bg-felt text-white shadow-sm" } else { "text-gray-600 hover:text-gray-900 hover:bg-gray-50" }
                         )}
                         onclick={on_tab_click.clone().reform(|_| AdminTab::Contests)}
                     >
-                        {"🗳️ Contest review"}
+                        {"Contest review"}
                     </button>
                     <button
                         class={classes!(
                             "flex-none", "sm:flex-1", "px-4", "py-3", "text-sm", "font-medium", "rounded-md",
                             "transition-all", "duration-200", "whitespace-nowrap",
-                            if *current_tab == AdminTab::Ratings { "bg-yellow-500 text-yellow-950 shadow-sm" } else { "text-gray-600 hover:text-gray-900 hover:bg-gray-50" }
+                            if *current_tab == AdminTab::Ratings { "bg-felt text-white shadow-sm" } else { "text-gray-600 hover:text-gray-900 hover:bg-gray-50" }
                         )}
                         onclick={on_tab_click.clone().reform(|_| AdminTab::Ratings)}
                     >
-                        {"🏆 Ratings Management"}
+                        {"Ratings Management"}
                     </button>
                     <button
                         class={classes!(
                             "flex-none", "sm:flex-1", "px-4", "py-3", "text-sm", "font-medium", "rounded-md",
                             "transition-all", "duration-200", "whitespace-nowrap",
-                            if *current_tab == AdminTab::System { "bg-yellow-500 text-yellow-950 shadow-sm" } else { "text-gray-600 hover:text-gray-900 hover:bg-gray-50" }
+                            if *current_tab == AdminTab::System { "bg-felt text-white shadow-sm" } else { "text-gray-600 hover:text-gray-900 hover:bg-gray-50" }
                         )}
                         onclick={on_tab_click.clone().reform(|_| AdminTab::System)}
                     >
-                        {"⚙️ System"}
+                        {"System"}
                     </button>
                     <button
                         class={classes!(
                             "flex-none", "sm:flex-1", "px-4", "py-3", "text-sm", "font-medium", "rounded-md",
                             "transition-all", "duration-200", "whitespace-nowrap",
-                            if *current_tab == AdminTab::Users { "bg-yellow-500 text-yellow-950 shadow-sm" } else { "text-gray-600 hover:text-gray-900 hover:bg-gray-50" }
+                            if *current_tab == AdminTab::Users { "bg-felt text-white shadow-sm" } else { "text-gray-600 hover:text-gray-900 hover:bg-gray-50" }
                         )}
                         onclick={on_tab_click.clone().reform(|_| AdminTab::Users)}
                     >
-                        {"👥 Users"}
+                        {"Users"}
                     </button>
                     <button
                         class={classes!(
                             "flex-none", "sm:flex-1", "px-4", "py-3", "text-sm", "font-medium", "rounded-md",
                             "transition-all", "duration-200", "whitespace-nowrap",
-                            if *current_tab == AdminTab::Venues { "bg-yellow-500 text-yellow-950 shadow-sm" } else { "text-gray-600 hover:text-gray-900 hover:bg-gray-50" }
+                            if *current_tab == AdminTab::Venues { "bg-felt text-white shadow-sm" } else { "text-gray-600 hover:text-gray-900 hover:bg-gray-50" }
                         )}
                         onclick={on_tab_click.clone().reform(|_| AdminTab::Venues)}
                     >
-                        {"📍 Venues"}
+                        {"Venues"}
                     </button>
                 </div>
 
@@ -1021,7 +1019,7 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
                                     } else if let Some(stats) = (*system_stats).as_ref() {
                                         <div class="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
                                             <div class="flex items-center justify-between gap-3">
-                                                <h3 class="text-lg font-semibold text-gray-900">{"📈 Platform Statistics"}</h3>
+                                                <h3 class="text-lg font-semibold text-gray-900">{"Platform Statistics"}</h3>
                                                 <span class="text-xs font-semibold text-yellow-900 bg-yellow-100 border border-yellow-200 rounded-full px-2 py-1">
                                                     {"ADMIN"}
                                                 </span>
@@ -1048,22 +1046,22 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
                                     }
 
                                     <div class="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-                                        <h3 class="text-lg font-semibold text-gray-900">{"🔧 Quick Actions"}</h3>
+                                        <h3 class="text-lg font-semibold text-gray-900">{"Quick Actions"}</h3>
                                         <div class="mt-4 space-y-3">
                                             <button
                                                 class="w-full px-4 py-2 text-sm font-medium rounded-md bg-yellow-600 text-white hover:bg-yellow-700 transition-colors"
                                                 onclick={clear_analytics_cache.reform(|_| ())}
                                             >
-                                                {"🧹 Clear Analytics Cache"}
+                                                {"Clear Analytics Cache"}
                                             </button>
                                             <button class="w-full px-4 py-2 text-sm font-medium rounded-md bg-yellow-500 text-yellow-950 hover:bg-yellow-400 transition-colors" onclick={show_success_toast.clone().reform(|_| "System refresh initiated".to_string())}>
-                                                {"🔄 Refresh System"}
+                                                {"Refresh System"}
                                             </button>
                                             <button class="w-full px-4 py-2 text-sm font-medium rounded-md bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors" onclick={show_success_toast.clone().reform(|_| "Export started".to_string())}>
-                                                {"📊 Export Data"}
+                                                {"Export Data"}
                                             </button>
                                             <button class="w-full px-4 py-2 text-sm font-medium rounded-md bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors" onclick={show_success_toast.clone().reform(|_| "Report generation started".to_string())}>
-                                                {"📋 Generate Report"}
+                                                {"Generate Report"}
                                             </button>
                                         </div>
                                     </div>
@@ -1301,7 +1299,7 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
 
                         AdminTab::Ratings => html! {
                             <div class="ratings-section">
-                                <h2>{"🏆 Glicko2 Ratings Management"}</h2>
+                                <h2>{"Glicko2 Ratings Management"}</h2>
                                 <div class="ratings-content">
                                     <div class="ratings-info">
                                         <p>{"Manage the Glicko2 rating system, including monthly recalculation scheduling and full rebuilds."}</p>
@@ -1417,7 +1415,7 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
 
                         AdminTab::System => html! {
                             <div class="system-section">
-                                <h2>{"⚙️ System Configuration"}</h2>
+                                <h2>{"System Configuration"}</h2>
                                 <div class="system-content">
                                     <div class="config-card">
                                         <h3>{"Database Status"}</h3>
@@ -1513,7 +1511,7 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
                             <div class="users-section space-y-4">
                                 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                                     <div>
-                                        <h2 class="text-xl font-semibold">{"👥 User Management"}</h2>
+                                        <h2 class="text-xl font-semibold">{"User Management"}</h2>
                                         <p class="text-gray-600">{"Create, edit, delete players, reset passwords, and manage admin access."}</p>
                                     </div>
                                     <button

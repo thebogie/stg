@@ -41,7 +41,6 @@ pub fn overall_stats_tab(props: &OverallStatsTabProps) -> Html {
                         <h2 class="text-2xl font-bold text-gray-900">{"Overall Statistics"}</h2>
                         <p class="mt-1 text-gray-600">{"Your comprehensive gaming performance overview"}</p>
                     </div>
-                    <div class="text-4xl">{"📊"}</div>
                 </div>
             </div>
 
@@ -94,13 +93,7 @@ pub fn overall_stats_tab(props: &OverallStatsTabProps) -> Html {
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 // Total Contests
                 <div class="bg-white rounded-xl shadow-mobile-soft p-6 border border-gray-100">
-                    <div class="flex items-center">
-                        <div class="flex-shrink-0">
-                            <div class="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center">
-                                <span class="text-blue-600 text-lg">{"🎯"}</span>
-                            </div>
-                        </div>
-                        <div class="ml-4">
+                    <div>
                             <p class="text-sm font-medium text-gray-500">{"Total Contests"}</p>
                             <p class="text-2xl font-bold text-gray-900">
                                 {if let Some(stats) = &core_stats {
@@ -109,19 +102,12 @@ pub fn overall_stats_tab(props: &OverallStatsTabProps) -> Html {
                                     "0".to_string()
                                 }}
                             </p>
-                        </div>
                     </div>
                 </div>
 
                 // Total Wins
                 <div class="bg-white rounded-xl shadow-mobile-soft p-6 border border-gray-100">
-                    <div class="flex items-center">
-                        <div class="flex-shrink-0">
-                            <div class="w-8 h-8 bg-green-100 rounded-lg flex items-center justify-center">
-                                <span class="text-green-600 text-lg">{"🏆"}</span>
-                            </div>
-                        </div>
-                        <div class="ml-4">
+                    <div>
                             <p class="text-sm font-medium text-gray-500">{"Total Wins"}</p>
                             <p class="text-2xl font-bold text-gray-900">
                                 {if let Some(stats) = &core_stats {
@@ -130,19 +116,12 @@ pub fn overall_stats_tab(props: &OverallStatsTabProps) -> Html {
                                     "0".to_string()
                                 }}
                             </p>
-                        </div>
                     </div>
                 </div>
 
                 // Total Losses
                 <div class="bg-white rounded-xl shadow-mobile-soft p-6 border border-gray-100">
-                    <div class="flex items-center">
-                        <div class="flex-shrink-0">
-                            <div class="w-8 h-8 bg-red-100 rounded-lg flex items-center justify-center">
-                                <span class="text-red-600 text-lg">{"💔"}</span>
-                            </div>
-                        </div>
-                        <div class="ml-4">
+                    <div>
                             <p class="text-sm font-medium text-gray-500">{"Total Losses"}</p>
                             <p class="text-2xl font-bold text-gray-900">
                                 {if let Some(stats) = &core_stats {
@@ -151,19 +130,12 @@ pub fn overall_stats_tab(props: &OverallStatsTabProps) -> Html {
                                     "0".to_string()
                                 }}
                             </p>
-                        </div>
                     </div>
                 </div>
 
                 // Win Rate
                 <div class="bg-white rounded-xl shadow-mobile-soft p-6 border border-gray-100">
-                    <div class="flex items-center">
-                        <div class="flex-shrink-0">
-                            <div class="w-8 h-8 bg-purple-100 rounded-lg flex items-center justify-center">
-                                <span class="text-purple-600 text-lg">{"📈"}</span>
-                            </div>
-                        </div>
-                        <div class="ml-4">
+                    <div>
                             <p class="text-sm font-medium text-gray-500">{"Win Rate"}</p>
                             <p class="text-2xl font-bold text-gray-900">
                                 {if let Some(stats) = &core_stats {
@@ -172,19 +144,12 @@ pub fn overall_stats_tab(props: &OverallStatsTabProps) -> Html {
                                     "0.0%".to_string()
                                 }}
                             </p>
-                        </div>
                     </div>
                 </div>
 
                 // Average Placement
                 <div class="bg-white rounded-xl shadow-mobile-soft p-6 border border-gray-100">
-                    <div class="flex items-center">
-                        <div class="flex-shrink-0">
-                            <div class="w-8 h-8 bg-yellow-100 rounded-lg flex items-center justify-center">
-                                <span class="text-yellow-600 text-lg">{"🎯"}</span>
-                            </div>
-                        </div>
-                        <div class="ml-4">
+                    <div>
                             <p class="text-sm font-medium text-gray-500">{"Average Placement"}</p>
                             <p class="text-2xl font-bold text-gray-900">
                                 {if let Some(stats) = &core_stats {
@@ -193,19 +158,12 @@ pub fn overall_stats_tab(props: &OverallStatsTabProps) -> Html {
                                     "0.0".to_string()
                                 }}
                             </p>
-                        </div>
                     </div>
                 </div>
 
                 // Best Placement
                 <div class="bg-white rounded-xl shadow-mobile-soft p-6 border border-gray-100">
-                    <div class="flex items-center">
-                        <div class="flex-shrink-0">
-                            <div class="w-8 h-8 bg-indigo-100 rounded-lg flex items-center justify-center">
-                                <span class="text-indigo-600 text-lg">{"⭐"}</span>
-                            </div>
-                        </div>
-                        <div class="ml-4">
+                    <div>
                             <p class="text-sm font-medium text-gray-500">{"Best Placement"}</p>
                             <p class="text-2xl font-bold text-gray-900">
                                 {if let Some(stats) = &core_stats {
@@ -214,7 +172,6 @@ pub fn overall_stats_tab(props: &OverallStatsTabProps) -> Html {
                                     "0".to_string()
                                 }}
                             </p>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -226,7 +183,6 @@ pub fn overall_stats_tab(props: &OverallStatsTabProps) -> Html {
                         <h3 class="text-lg font-semibold text-gray-900">{"Activity Overview"}</h3>
                         <p class="text-sm text-gray-600">{"Your gaming diversity and engagement"}</p>
                     </div>
-                    <div class="text-3xl">{"🎮"}</div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
@@ -255,7 +211,6 @@ pub fn overall_stats_tab(props: &OverallStatsTabProps) -> Html {
                             <h3 class="text-lg font-semibold text-gray-900">{"Current Streak"}</h3>
                             <p class="text-sm text-gray-600">{"Your active winning streak"}</p>
                         </div>
-                        <div class="text-3xl">{"🔥"}</div>
                     </div>
                     <div class="mt-4">
                         <p class="text-3xl font-bold text-orange-600">
@@ -286,7 +241,6 @@ pub fn overall_stats_tab(props: &OverallStatsTabProps) -> Html {
                             <h3 class="text-lg font-semibold text-gray-900">{"Longest Streak"}</h3>
                             <p class="text-sm text-gray-600">{"Your best winning streak ever"}</p>
                         </div>
-                        <div class="text-3xl">{"💎"}</div>
                     </div>
                     <div class="mt-4">
                         <p class="text-3xl font-bold text-purple-600">
@@ -327,7 +281,6 @@ pub fn overall_stats_tab(props: &OverallStatsTabProps) -> Html {
                         <h3 class="text-lg font-semibold text-gray-900">{"Performance Summary"}</h3>
                         <p class="text-sm text-gray-600">{"Your overall gaming performance"}</p>
                     </div>
-                    <div class="text-3xl">{"📋"}</div>
                 </div>
                 <div class="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div class="text-center">

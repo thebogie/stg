@@ -544,7 +544,6 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
                 // Venue Section (first)
                 <div class="bg-white rounded-xl shadow-mobile-soft p-3 sm:p-6 border border-gray-100">
                     <h3 class="text-base sm:text-xl font-semibold text-gray-900 mb-3 sm:mb-6 flex items-center gap-2">
-                        <span class="mr-2 text-xl">{"📍"}</span>
                         {"Venue"}
                     </h3>
                     <VenuePicker
@@ -564,10 +563,7 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
                 // Time and Date Section (after venue)
                 <div class="bg-white rounded-xl shadow-mobile-soft p-3 sm:p-6 border border-gray-100">
                     <h3 class="text-base sm:text-xl font-semibold text-gray-900 mb-3 sm:mb-6 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3 sm:flex-wrap">
-                        <span class="flex items-center gap-2">
-                            <span class="text-xl">{"🕒"}</span>
-                            <span>{"Time & Date"}</span>
-                        </span>
+                        <span>{"Time & Date"}</span>
                         <span class="inline-flex max-w-full items-center rounded-md border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs font-medium text-gray-700 break-all sm:break-normal">
                             {timezone_label.clone()}
                         </span>
@@ -683,7 +679,6 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
                 // Games Section
                 <div class="bg-white rounded-xl shadow-mobile-soft p-3 sm:p-6 border border-gray-100">
                     <h3 class="text-base sm:text-xl font-semibold text-gray-900 mb-3 sm:mb-6 flex items-center gap-2">
-                        <span class="mr-2 text-xl">{"🎮"}</span>
                         {"Games"}
                     </h3>
                     <GameSelector
@@ -711,7 +706,6 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
                 // Outcomes Section
                 <div class="bg-white rounded-xl shadow-mobile-soft p-3 sm:p-6 border border-gray-100">
                     <h3 class="text-base sm:text-xl font-semibold text-gray-900 mb-3 sm:mb-6 flex items-center gap-2">
-                        <span class="mr-2 text-xl">{"🏆"}</span>
                         {"Outcomes"}
                     </h3>
                     <OutcomeSelector
@@ -741,7 +735,6 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
                 if !props.hide_image {
                 <div class="bg-white rounded-xl shadow-mobile-soft p-3 sm:p-6 border border-gray-100">
                     <h3 class="text-base sm:text-xl font-semibold text-gray-900 mb-2 flex items-center gap-2">
-                        <span class="mr-2 text-xl">{"🖼"}</span>
                         {"Thumbnail (optional)"}
                     </h3>
                     <p class="text-sm text-gray-600 mb-3">
@@ -804,13 +797,11 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
                     <button
                         type="submit"
                         disabled={props.locked || *is_submitting || !is_form_valid}
-                        class="w-full sm:w-auto inline-flex items-center justify-center px-8 py-4 text-lg font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl shadow-mobile-medium hover:shadow-mobile-strong transform hover:-translate-y-1 transition-all duration-200 active:scale-95 min-h-[56px] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+                        class="stg-btn w-full sm:w-auto px-8 py-4 text-lg min-h-[56px] disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         if *is_submitting {
-                            <span class="animate-spin mr-2">{"⏳"}</span>
                             {props.submit_idle_label.clone().unwrap_or_else(|| "Recording Contest...".to_string())}
                         } else {
-                            <span class="mr-2 text-xl">{"🚀"}</span>
                             {props.submit_idle_label.clone().unwrap_or_else(|| "Record Contest".to_string())}
                         }
                     </button>

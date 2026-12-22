@@ -11,15 +11,15 @@ pub struct ProfileTabsProps {
 #[function_component(ProfileTabs)]
 pub fn profile_tabs(props: &ProfileTabsProps) -> Html {
     let mut tabs = vec![
-        (ProfileTab::OverallStats, "📊", "Overall Stats"),
-        (ProfileTab::Ratings, "🎖️", "Ratings"),
-        (ProfileTab::Achievements, "🏅", "Achievements"),
-        (ProfileTab::Nemesis, "⚔️", "Nemesis"),
-        (ProfileTab::Owned, "🎯", "Owned"),
-        (ProfileTab::GamePerformance, "🎮", "Game Performance"),
-        (ProfileTab::Trends, "📈", "Trends"),
-        (ProfileTab::Comparison, "🧭", "Comparison"),
-        (ProfileTab::Settings, "⚙️", "Settings"),
+        (ProfileTab::OverallStats, "", "Overall Stats"),
+        (ProfileTab::Ratings, "", "Ratings"),
+        (ProfileTab::Achievements, "", "Achievements"),
+        (ProfileTab::Nemesis, "", "Nemesis"),
+        (ProfileTab::Owned, "", "Owned"),
+        (ProfileTab::GamePerformance, "", "Game Performance"),
+        (ProfileTab::Trends, "", "Trends"),
+        (ProfileTab::Comparison, "", "Comparison"),
+        (ProfileTab::Settings, "", "Settings"),
     ];
     if !props.show_settings {
         tabs.retain(|(tab, _, _)| *tab != ProfileTab::Settings);

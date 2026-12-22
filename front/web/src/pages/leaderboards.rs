@@ -1,5 +1,6 @@
 use crate::api::api_url;
 use crate::api::utils::authenticated_get;
+use crate::components::user_feedback::{ListSkeleton, LoadError};
 use crate::Route;
 use shared::dto::analytics::{LeaderboardCategory, LeaderboardResponse, TimePeriod};
 use wasm_bindgen_futures::spawn_local;
@@ -15,12 +16,14 @@ pub fn leaderboards() -> Html {
     let leaderboard = use_state(|| None::<LeaderboardResponse>);
     let loading = use_state(|| false);
     let error = use_state(|| None::<String>);
+    let retry_tick = use_state(|| 0u32);
 
     {
         let category_handle = category.clone();
         let time_period_handle = time_period.clone();
         let limit_handle = limit.clone();
         let offset_handle = offset.clone();
+        let retry_tick_handle = retry_tick.clone();
         let leaderboard = leaderboard.clone();
         let loading = loading.clone();
         let error = error.clone();
@@ -31,6 +34,7 @@ pub fn leaderboards() -> Html {
                 (*time_period_handle).clone(),
                 *limit_handle,
                 *offset_handle,
+                *retry_tick_handle,
             ),
             move |_| {
                 let limit: i32 = *limit_handle;
@@ -118,10 +122,10 @@ pub fn leaderboards() -> Html {
                 <div class="bg-white rounded-xl shadow-mobile-soft p-6 border border-gray-100">
                     <div class="flex items-center justify-between mb-4">
                         <div>
-                            <h1 class="text-3xl font-bold text-gray-900">{"Leaderboards"}</h1>
-                            <p class="mt-1 text-gray-600">{"See top performers across the platform."}</p>
+                            <h1 class="stg-heading">{"Leaderboards"}</h1>
+                            <p class="mt-1 text-muted">{"See top performers in the club."}</p>
                         </div>
-                        <div class="text-4xl">{"🏆"}</div>
+                        <div class="text-sm font-semibold uppercase tracking-wide text-brass">{"Club ranks"}</div>
                     </div>
 
                     <div class="bg-gray-50 rounded-lg p-4 mb-6">
@@ -219,9 +223,16 @@ pub fn leaderboards() -> Html {
                     </div>
 
                     if *loading {
-                        <div class="text-center py-8 text-gray-500">{"Loading leaderboard..."}</div>
+                        <ListSkeleton rows={8} />
                     } else if let Some(error) = &*error {
-                        <div class="text-center py-8 text-red-600">{error}</div>
+                        <LoadError
+                            resource="leaderboards"
+                            detail={error.clone()}
+                            on_retry={{
+                                let retry_tick = retry_tick.clone();
+                                Callback::from(move |_| retry_tick.set(*retry_tick + 1))
+                            }}
+                        />
                     } else if let Some(data) = &*leaderboard {
                         <div class="space-y-4">
                             <div class="flex items-center justify-between text-xs text-gray-500">

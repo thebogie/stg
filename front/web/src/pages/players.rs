@@ -1,4 +1,5 @@
 use crate::api::players::search_players;
+use crate::components::user_feedback::{ListSkeleton, LoadError};
 use crate::Route;
 use shared::dto::player::PlayerDto;
 use wasm_bindgen_futures::spawn_local;
@@ -132,6 +133,40 @@ pub fn players() -> Html {
         });
     }
 
+    let retry_load = {
+        let query = query.clone();
+        let loading = loading.clone();
+        let error = error.clone();
+        let players_state = players_state.clone();
+        Callback::from(move |_| {
+            let search_query = (*query).clone();
+            loading.set(true);
+            error.set(None);
+            let loading = loading.clone();
+            let error = error.clone();
+            let players_state = players_state.clone();
+            spawn_local(async move {
+                let q = search_query.trim();
+                let limit = if q.is_empty() {
+                    DIRECTORY_LIMIT
+                } else {
+                    SEARCH_LIMIT
+                };
+                match search_players(q, limit).await {
+                    Ok(list) => {
+                        players_state.set(Some(list));
+                        error.set(None);
+                    }
+                    Err(e) => {
+                        error.set(Some(e));
+                        players_state.set(None);
+                    }
+                }
+                loading.set(false);
+            });
+        })
+    };
+
     let filter_chips = if !query.is_empty() {
         html! {
             <div class="flex items-center gap-2 mb-4">
@@ -148,7 +183,7 @@ pub fn players() -> Html {
         <div class="min-h-screen bg-gray-50">
             <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
                 <div class="mb-8">
-                    <h1 class="text-3xl font-bold text-gray-900">{"👥 Players"}</h1>
+                    <h1 class="stg-heading">{"Players"}</h1>
                     <p class="mt-2 text-gray-600">
                         {"Browse community members or search by handle, name, or email. Open a row to view their public profile."}
                     </p>
@@ -192,20 +227,13 @@ pub fn players() -> Html {
 
                 <div class="bg-white shadow rounded-lg">
                     if *loading {
-                        <div class="p-8 text-center">
-                            <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-                            <p class="mt-2 text-gray-600">{"Loading players..."}</p>
-                        </div>
+                        <ListSkeleton rows={8} />
                     } else if let Some(error_msg) = &*error {
-                        <div class="p-8 text-center">
-                            <div class="text-red-600 mb-2">
-                                <svg class="mx-auto h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" />
-                                </svg>
-                            </div>
-                            <h3 class="text-lg font-medium text-gray-900 mb-2">{"Could not load players"}</h3>
-                            <p class="text-gray-500">{error_msg}</p>
-                        </div>
+                        <LoadError
+                            resource="players"
+                            detail={error_msg.clone()}
+                            on_retry={retry_load.clone()}
+                        />
                     } else if let Some(player_list) = &*players_state {
                         if player_list.is_empty() {
                             <div class="p-8 text-center">

@@ -25,4 +25,5 @@ pub mod profile;
 pub mod profile_editor;
 pub mod scheduler_monitor;
 pub mod smart_clickable;
+pub mod user_feedback;
 pub mod version_display;

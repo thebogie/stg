@@ -92,7 +92,6 @@ pub fn trends_tab(props: &TrendsTabProps) -> Html {
                             {"Track performance over time to spot patterns and improvement areas."}
                         </p>
                     </div>
-                    <div class="text-4xl">{"📈"}</div>
                 </div>
 
                 <div class="bg-gray-50 rounded-lg p-4 mb-6">
@@ -428,7 +427,7 @@ pub fn trends_tab(props: &TrendsTabProps) -> Html {
                                                 trends.iter().min_by(|a, b| a.win_rate.partial_cmp(&b.win_rate).unwrap_or(std::cmp::Ordering::Equal))
                                             ) {
                                                 if best.win_rate > worst.win_rate {
-                                                    insights.push(format!("🎯 Your best performance was in {} with a {:.1}% win rate", best.period, best.win_rate));
+                                                    insights.push(format!("Your best performance was in {} with a {:.1}% win rate", best.period, best.win_rate));
                                                     insights.push(format!("📉 Your lowest performance was in {} with a {:.1}% win rate", worst.period, worst.win_rate));
                                                 }
                                             }

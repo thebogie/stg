@@ -1,5 +1,7 @@
 use crate::api::version::{get_version_info, VersionInfo};
+use crate::Route;
 use yew::prelude::*;
+use yew_router::prelude::*;
 
 #[function_component(Footer)]
 pub fn footer() -> Html {
@@ -25,94 +27,47 @@ pub fn footer() -> Html {
     }
 
     html! {
-        <footer class="bg-gradient-to-r from-slate-800 to-blue-600 text-white mt-auto">
-            <div class="container mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-8 sm:gap-12">
-                    // Brand Section
+        <footer class="bg-felt-dark text-paper mt-auto">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
                     <div class="text-center md:text-left">
-                        <div class="flex items-center justify-center md:justify-start mb-4">
-                            <span class="text-2xl sm:text-3xl font-bold tracking-tight mr-2">{"STG"}</span>
-                        </div>
-                        <p class="text-blue-100 text-sm sm:text-base leading-relaxed max-w-md mx-auto md:mx-0">
-                            {"Professional tournament management made simple. Record contests and manage your history with ease."}
+                        <div class="font-serif text-2xl font-bold tracking-tight mb-3">{"STG"}</div>
+                        <p class="text-paper/80 text-sm leading-relaxed max-w-md mx-auto md:mx-0">
+                            {"Smack Talk Gaming. Record contests and manage your history with ease."}
                         </p>
                     </div>
 
-                    // Quick Links
                     <div class="text-center md:text-left">
-                        <h3 class="text-lg sm:text-xl font-semibold mb-4 sm:mb-6">{"Quick Links"}</h3>
-                        <ul class="space-y-2 sm:space-y-3">
-                            <li>
-                                <a href="#" class="text-blue-100 hover:text-white transition-colors duration-200 text-sm sm:text-base flex items-center justify-center md:justify-start">
-                                    <span class="mr-2">{"🏠"}</span>
-                                    {"Home"}
-                                </a>
-                            </li>
-                            <li>
-                                <a href="#" class="text-blue-100 hover:text-white transition-colors duration-200 text-sm sm:text-base flex items-center justify-center md:justify-start">
-                                    <span class="mr-2">{"🏆"}</span>
-                                    {"Contests"}
-                                </a>
-                            </li>
-                            <li>
-                                <a href="#" class="text-blue-100 hover:text-white transition-colors duration-200 text-sm sm:text-base flex items-center justify-center md:justify-start">
-                                    <span class="mr-2">{"📍"}</span>
-                                    {"Venues"}
-                                </a>
-                            </li>
-                            <li>
-                                <a href="#" class="text-blue-100 hover:text-white transition-colors duration-200 text-sm sm:text-base flex items-center justify-center md:justify-start">
-                                    <span class="mr-2">{"🎮"}</span>
-                                    {"Games"}
-                                </a>
-                            </li>
+                        <h3 class="font-serif text-lg font-semibold mb-3">{"Play"}</h3>
+                        <ul class="space-y-2 text-sm">
+                            <li><Link<Route> to={Route::Home} classes="text-paper/80 hover:text-paper">{"Home"}</Link<Route>></li>
+                            <li><Link<Route> to={Route::Contests} classes="text-paper/80 hover:text-paper">{"Contests"}</Link<Route>></li>
+                            <li><Link<Route> to={Route::Venues} classes="text-paper/80 hover:text-paper">{"Venues"}</Link<Route>></li>
+                            <li><Link<Route> to={Route::Games} classes="text-paper/80 hover:text-paper">{"Games"}</Link<Route>></li>
+                            <li><Link<Route> to={Route::Leaderboards} classes="text-paper/80 hover:text-paper">{"Leaderboards"}</Link<Route>></li>
                         </ul>
                     </div>
 
-                    // Contact & Support
                     <div class="text-center md:text-left">
-                        <h3 class="text-lg sm:text-xl font-semibold mb-4 sm:mb-6">{"Support"}</h3>
-                        <ul class="space-y-2 sm:space-y-3">
-                            <li>
-                                <a href="#" class="text-blue-100 hover:text-white transition-colors duration-200 text-sm sm:text-base flex items-center justify-center md:justify-start">
-                                    <span class="mr-2">{"📧"}</span>
-                                    {"Contact Us"}
-                                </a>
-                            </li>
-                            <li>
-                                <a href="#" class="text-blue-100 hover:text-white transition-colors duration-200 text-sm sm:text-base flex items-center justify-center md:justify-start">
-                                    <span class="mr-2">{"❓"}</span>
-                                    {"Help Center"}
-                                </a>
-                            </li>
-                            <li>
-                                <a href="#" class="text-blue-100 hover:text-white transition-colors duration-200 text-sm sm:text-base flex items-center justify-center md:justify-start">
-                                    <span class="mr-2">{"📄"}</span>
-                                    {"Privacy Policy"}
-                                </a>
-                            </li>
-                            <li>
-                                <a href="#" class="text-blue-100 hover:text-white transition-colors duration-200 text-sm sm:text-base flex items-center justify-center md:justify-start">
-                                    <span class="mr-2">{"📋"}</span>
-                                    {"Terms of Service"}
-                                </a>
-                            </li>
+                        <h3 class="font-serif text-lg font-semibold mb-3">{"Account"}</h3>
+                        <ul class="space-y-2 text-sm">
+                            <li><Link<Route> to={Route::Login} classes="text-paper/80 hover:text-paper">{"Log in"}</Link<Route>></li>
+                            <li><Link<Route> to={Route::Profile} classes="text-paper/80 hover:text-paper">{"Profile"}</Link<Route>></li>
+                            <li><Link<Route> to={Route::Contest} classes="text-paper/80 hover:text-paper">{"Record contest"}</Link<Route>></li>
                         </ul>
                     </div>
                 </div>
 
-                // Bottom Section
-                <div class="border-t border-white/10 mt-8 sm:mt-12 pt-6 sm:pt-8">
-                    <div class="flex flex-col sm:flex-row justify-between items-center space-y-4 sm:space-y-0">
+                <div class="border-t border-paper/15 mt-8 pt-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-center gap-4">
                         <div class="text-center sm:text-left">
-                            <p class="text-blue-100 text-sm">
-                                {"© 2024 STG. All rights reserved."}
+                            <p class="text-paper/80 text-sm">
+                                {format!("© {} STG. All rights reserved.", chrono::Utc::now().format("%Y"))}
                             </p>
-                            <div class="mt-2 text-xs text-blue-200 font-mono">
+                            <div class="mt-2 text-xs text-paper/60 font-mono">
                                 if let Some(ref info) = *version_info {
-                                    // Build version: same identifier as image tags and deploy_stg.sh (compare across envs)
                                     if !crate::version::Version::build_version().is_empty() {
-                                        <div class="font-semibold text-blue-100">{"Version: "}{crate::version::Version::build_version()}</div>
+                                        <div class="font-semibold text-paper/80">{"Version: "}{crate::version::Version::build_version()}</div>
                                     }
                                     <div>{"Frontend: v"}{crate::version::Version::current()}</div>
                                     <div>{"Backend: v"}{&info.version}</div>
@@ -132,30 +87,16 @@ pub fn footer() -> Html {
                                     if let Some(ref git_commit) = info.git_commit {
                                         <div>{"Commit: "}{git_commit}</div>
                                     }
-                                } else if let Some(ref _err) = *error {
+                                } else if error.is_some() {
                                     if !crate::version::Version::build_version().is_empty() {
-                                        <div class="font-semibold text-blue-100">{"Version: "}{crate::version::Version::build_version()}</div>
+                                        <div class="font-semibold text-paper/80">{"Version: "}{crate::version::Version::build_version()}</div>
                                     }
-                                    <div class="text-blue-200">{"Frontend: v"}{crate::version::Version::current()}</div>
-                                    <div class="text-blue-200/80">{"Backend version unavailable"}</div>
+                                    <div>{"Frontend: v"}{crate::version::Version::current()}</div>
+                                    <div>{"Backend version unavailable"}</div>
                                 } else {
                                     <div>{"Loading version..."}</div>
                                 }
                             </div>
-                        </div>
-                        <div class="flex space-x-4 sm:space-x-6">
-                            <a href="#" class="text-blue-100 hover:text-white transition-colors duration-200 text-lg sm:text-xl">
-                                {"📱"}
-                            </a>
-                            <a href="#" class="text-blue-100 hover:text-white transition-colors duration-200 text-lg sm:text-xl">
-                                {"🐦"}
-                            </a>
-                            <a href="#" class="text-blue-100 hover:text-white transition-colors duration-200 text-lg sm:text-xl">
-                                {"💼"}
-                            </a>
-                            <a href="#" class="text-blue-100 hover:text-white transition-colors duration-200 text-lg sm:text-xl">
-                                {"📷"}
-                            </a>
                         </div>
                     </div>
                 </div>
