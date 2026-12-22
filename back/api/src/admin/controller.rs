@@ -310,6 +310,37 @@ async fn get_venue_handler(
     }
 }
 
+async fn create_venue_handler(
+    body: web::Json<VenueDto>,
+    repo: web::Data<VenueRepositoryImpl>,
+) -> HttpResponse {
+    let mut dto = body.into_inner();
+    dto.id.clear();
+    dto.source = VenueSource::Database;
+    if dto.place_id.trim().is_empty() {
+        dto.place_id = format!("manual_{}", uuid::Uuid::new_v4());
+    }
+    if dto.timezone.trim().is_empty() {
+        dto.timezone = "UTC".to_string();
+    }
+    if let Err(e) = dto.validate() {
+        return HttpResponse::BadRequest().json(json!({
+            "error": "validation_failed",
+            "details": e.to_string(),
+        }));
+    }
+    let usecase = VenueUseCaseImpl {
+        repo: repo.get_ref().clone(),
+    };
+    match usecase.create_venue(dto).await {
+        Ok(venue) => {
+            log::info!("Admin created venue {}", venue.id);
+            HttpResponse::Created().json(VenueDto::from(&venue))
+        }
+        Err(e) => HttpResponse::BadRequest().json(json!({ "error": e })),
+    }
+}
+
 async fn update_venue_handler(
     path: web::Path<String>,
     body: web::Json<VenueDto>,
@@ -417,6 +448,7 @@ pub fn configure_routes(
             .route("/contests/{contest_id:.*}", web::get().to(get_contest_handler))
             .route("/contests/{contest_id:.*}", web::put().to(update_contest_handler))
             .route("/venues/search", web::get().to(search_venues_handler))
+            .route("/venues", web::post().to(create_venue_handler))
             .route("/venues/{venue_id:.*}", web::get().to(get_venue_handler))
             .route("/venues/{venue_id:.*}", web::put().to(update_venue_handler))
             .route("/playwright/smoke", web::post().to(enqueue_smoke_handler)),

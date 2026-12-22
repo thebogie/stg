@@ -13,6 +13,8 @@ pub struct ContestConfirmationModalProps {
     pub on_confirm: Callback<()>,
     pub on_cancel: Callback<()>,
     pub on_edit: Callback<()>,
+    #[prop_or_default]
+    pub confirm_label: Option<String>,
 }
 
 #[function_component(ContestConfirmationModal)]
@@ -95,7 +97,7 @@ pub fn contest_confirmation_modal(props: &ContestConfirmationModalProps) -> Html
                         onclick={on_confirm_click}
                         class="btn-material-primary px-4 py-2 text-sm font-medium"
                     >
-                        {"Confirm & record contest"}
+                        {props.confirm_label.clone().unwrap_or_else(|| "Confirm & record contest".to_string())}
                     </button>
                 </div>
             </div>

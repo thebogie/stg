@@ -10,6 +10,23 @@ use yew::prelude::*;
 #[derive(Properties, PartialEq, Clone)]
 pub struct OutcomeSelectorProps {
     pub on_outcomes_change: Callback<Vec<OutcomeDto>>,
+    #[prop_or_default]
+    pub initial_outcomes: Vec<OutcomeDto>,
+}
+
+fn player_outcome_from_dto(outcome: &OutcomeDto) -> PlayerOutcome {
+    PlayerOutcome {
+        player_id: outcome.player_id.clone(),
+        handle: outcome.handle.clone(),
+        email: if outcome.email.trim().is_empty() {
+            outcome.player_id.clone()
+        } else {
+            outcome.email.clone()
+        },
+        place: outcome.place.clone(),
+        result: outcome.result.clone(),
+        score: outcome.score.clone(),
+    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -47,7 +64,10 @@ fn normalize_outcome_result(row_index: usize, result: &str) -> String {
 #[function_component(OutcomeSelector)]
 pub fn outcome_selector(props: &OutcomeSelectorProps) -> Html {
     let props = props.clone();
-    let outcomes = use_state(Vec::<PlayerOutcome>::new);
+    let outcomes = use_state({
+        let initial = props.initial_outcomes.clone();
+        move || initial.iter().map(player_outcome_from_dto).collect::<Vec<_>>()
+    });
     let search_query = use_state(String::new);
     let search_results = use_state(Vec::<PlayerSearchResult>::new);
     let is_searching = use_state(|| false);
@@ -192,15 +212,6 @@ pub fn outcome_selector(props: &OutcomeSelectorProps) -> Html {
         })
     };
 
-    // Helper: client-side placeholder ids use UUID keys before the player exists in the DB.
-    fn is_placeholder_player_id(player_id: &str) -> bool {
-        if !player_id.starts_with("player/") {
-            return false;
-        }
-        let key = player_id.strip_prefix("player/").unwrap_or("");
-        uuid::Uuid::parse_str(key).is_ok()
-    }
-
     let on_player_select = {
         let _props = props.clone();
         let outcomes = outcomes.clone();
@@ -209,8 +220,6 @@ pub fn outcome_selector(props: &OutcomeSelectorProps) -> Html {
         let reset_place_numbers = reset_place_numbers.clone();
         let show_modal = show_modal.clone();
         let modal_message = modal_message.clone();
-        let show_new_player_confirm = show_new_player_confirm.clone();
-        let pending_new_player = pending_new_player.clone();
 
         Callback::from(move |player: PlayerDto| {
             let current_outcomes = (*outcomes).clone();
@@ -227,15 +236,7 @@ pub fn outcome_selector(props: &OutcomeSelectorProps) -> Html {
                 return;
             }
 
-            // If this is a new player (client placeholder UUID), show confirmation
-            if is_placeholder_player_id(&player.id) {
-                pending_new_player.set(Some(player));
-                show_new_player_confirm.set(true);
-                search_query.set(String::new());
-                show_suggestions.set(false);
-                return;
-            }
-
+            // Search results are existing database players. New guests are added from a typed email.
             // Existing player - add directly
             let outcome = PlayerOutcome {
                 player_id: player.id.clone(),
@@ -444,11 +445,9 @@ pub fn outcome_selector(props: &OutcomeSelectorProps) -> Html {
 
     let result_options = vec!["won", "lost", "drop"];
 
-    // Helper: existing DB ids use legacy numeric keys; client placeholders are UUID-shaped.
+    // Existing players keep their database id, including UUID keys. New guests have an empty id.
     fn is_real_player_id(player_id: &str) -> bool {
-        !player_id.is_empty()
-            && player_id.starts_with("player/")
-            && !is_placeholder_player_id(player_id)
+        !player_id.is_empty() && player_id.starts_with("player/")
     }
 
     html! {

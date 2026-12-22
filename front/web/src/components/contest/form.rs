@@ -44,6 +44,12 @@ pub struct ContestFormProps {
     pub image_preview_url: Option<String>,
     pub image_error: Option<String>,
     pub locked: bool,
+    #[prop_or_default]
+    pub submit_idle_label: Option<String>,
+    #[prop_or(true)]
+    pub preload_last_game: bool,
+    #[prop_or_default]
+    pub hide_image: bool,
 }
 
 // Local datetime state for stable flatpickr inputs
@@ -683,7 +689,7 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
                     <GameSelector
                         games={props.games.clone()}
                         on_games_change={props.on_games_change.clone()}
-                        preload_last={true}
+                        preload_last={props.preload_last_game}
                     />
                     if games_missing {
                         <p class="mt-2 text-sm text-red-600">{"Select at least one game."}</p>
@@ -710,6 +716,7 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
                     </h3>
                     <OutcomeSelector
                         on_outcomes_change={props.on_outcomes_change.clone()}
+                        initial_outcomes={props.outcomes.clone()}
                     />
                     if outcomes_missing {
                         <p class="mt-2 text-sm text-red-600">
@@ -731,6 +738,7 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
                 </div>
 
                 // Optional thumbnail
+                if !props.hide_image {
                 <div class="bg-white rounded-xl shadow-mobile-soft p-3 sm:p-6 border border-gray-100">
                     <h3 class="text-base sm:text-xl font-semibold text-gray-900 mb-2 flex items-center gap-2">
                         <span class="mr-2 text-xl">{"🖼"}</span>
@@ -789,6 +797,7 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
                         }
                     </div>
                 </div>
+                }
 
                 // Submit Button — sticky on mobile for thumb reach
                 <div class="fixed bottom-0 left-0 right-0 z-40 border-t border-gray-200 bg-white/95 backdrop-blur px-3 py-3 sm:static sm:border-0 sm:bg-transparent sm:px-0 sm:py-0 sm:flex sm:justify-center sm:pt-6">
@@ -799,10 +808,10 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
                     >
                         if *is_submitting {
                             <span class="animate-spin mr-2">{"⏳"}</span>
-                            {"Recording Contest..."}
+                            {props.submit_idle_label.clone().unwrap_or_else(|| "Recording Contest...".to_string())}
                         } else {
                             <span class="mr-2 text-xl">{"🚀"}</span>
-                            {"Record Contest"}
+                            {props.submit_idle_label.clone().unwrap_or_else(|| "Record Contest".to_string())}
                         }
                     </button>
                 </div>

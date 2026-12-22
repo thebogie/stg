@@ -6,7 +6,7 @@ use crate::player::repository::{PlayerRepository, PlayerRepositoryImpl};
 use crate::player::usecase::{PlayerUseCase, PlayerUseCaseImpl};
 use crate::surreal_helpers::{
     normalize_record_id_string, record_id_from_field, record_id_from_row, record_id_to_key,
-    select_one_by_record_id,
+    select_one_by_record_id, select_one_by_record_id_scoped,
 };
 use crate::venue::repository::VenueRepositoryImpl;
 use crate::venue::usecase::{VenueUseCase, VenueUseCaseImpl};
@@ -162,18 +162,15 @@ impl ContestRepositoryImpl {
         if pkey.is_empty() {
             return None;
         }
-        let player_record_id = surrealdb::types::RecordId::new("player", pkey.as_str());
-        let player_sel_sql =
-            self.query_with_scope("SELECT handle FROM player WHERE id = $record_id LIMIT 1");
-        let idx = self.scope_result_index();
-        let pres = db
-            .query(&player_sel_sql)
-            .bind(("record_id", player_record_id))
-            .await
-            .ok();
-        let prow: Vec<serde_json::Value> =
-            pres.and_then(|mut r| r.take(idx).ok()).unwrap_or_default();
-        prow.into_iter().next().and_then(|p| {
+        select_one_by_record_id_scoped(
+            db,
+            "player",
+            creator_id,
+            self.ns.as_deref(),
+            self.db_name.as_deref(),
+        )
+        .await
+        .and_then(|p| {
             p.get("handle")
                 .and_then(|x| x.as_str())
                 .map(std::string::ToString::to_string)
@@ -261,6 +258,27 @@ impl ContestRepositoryImpl {
                 outcome.handle,
                 outcome.email
             );
+        }
+
+        if !outcome.email.trim().is_empty() {
+            if let Some(player) = self
+                .player_usecase
+                .repo
+                .find_by_email(outcome.email.trim())
+                .await
+            {
+                return Ok(player);
+            }
+        }
+        if !outcome.handle.trim().is_empty() {
+            if let Some(player) = self
+                .player_usecase
+                .repo
+                .find_by_handle(outcome.handle.trim())
+                .await
+            {
+                return Ok(player);
+            }
         }
 
         let default_password = uuid::Uuid::new_v4().to_string();
@@ -911,11 +929,7 @@ impl ContestRepository for ContestRepositoryImpl {
                         start: parse_dt(&v, "start").into(),
                         stop: parse_dt(&v, "stop").into(),
                         duration_minutes: parse_duration_minutes(&v),
-                        creator_id: v
-                            .get("creator_id")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .to_string(),
+                        creator_id: Self::creator_id_from_contest_value(&v),
                         created_at: parse_dt(&v, "created_at").into(),
                         moderation_status,
                         moderated_at: moderated_at.map(|t| t.into()),
@@ -973,11 +987,7 @@ impl ContestRepository for ContestRepositoryImpl {
             start: parse_dt(&v, "start").into(),
             stop: parse_dt(&v, "stop").into(),
             duration_minutes: parse_duration_minutes(&v),
-            creator_id: v
-                .get("creator_id")
-                .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .to_string(),
+            creator_id: Self::creator_id_from_contest_value(&v),
             created_at: parse_dt(&v, "created_at").into(),
             moderation_status,
             moderated_at: moderated_at.map(|t| t.into()),
@@ -1601,37 +1611,31 @@ impl ContestRepositoryImpl {
             .iter()
             .filter_map(|o| record_id_from_field(o, "player_id"))
             .collect();
-        let player_things = strings_to_thing_array(&player_ids);
-        let player_map: std::collections::HashMap<String, (String, String)> =
-            if player_things.is_empty() {
-                std::collections::HashMap::new()
-            } else {
-                let player_sql = self.query_with_scope("SELECT * FROM player WHERE id INSIDE $ids");
-                let prows: Vec<serde_json::Value> = db
-                    .query(&player_sql)
-                    .bind(("ids", player_things))
-                    .await
-                    .ok()
-                    .and_then(|mut r| r.take(idx).ok())
+        let mut player_map: std::collections::HashMap<String, (String, String)> =
+            std::collections::HashMap::new();
+        for pid in &player_ids {
+            if let Some(p) = select_one_by_record_id_scoped(
+                db,
+                "player",
+                pid,
+                self.ns.as_deref(),
+                self.db_name.as_deref(),
+            )
+            .await
+            {
+                let handle = p
+                    .get("handle")
+                    .and_then(|x| x.as_str())
+                    .map(String::from)
+                    .unwrap_or_else(|| record_id_to_key(pid, "player"));
+                let email = p
+                    .get("email")
+                    .and_then(|x| x.as_str())
+                    .map(String::from)
                     .unwrap_or_default();
-                prows
-                    .into_iter()
-                    .filter_map(|p| {
-                        let pid = record_id_from_row(&p, None)?;
-                        let handle = p
-                            .get("handle")
-                            .and_then(|x| x.as_str())
-                            .map(String::from)
-                            .unwrap_or_else(|| record_id_to_key(&pid, "player"));
-                        let email = p
-                            .get("email")
-                            .and_then(|x| x.as_str())
-                            .map(String::from)
-                            .unwrap_or_default();
-                        Some((pid, (handle, email)))
-                    })
-                    .collect()
-            };
+                player_map.insert(pid.clone(), (handle, email));
+            }
+        }
         let outcomes: Vec<OutcomeDto> = outcomes_arr
             .iter()
             .filter_map(|o| {
@@ -1755,17 +1759,14 @@ impl ContestRepositoryImpl {
         for row in outcome_rows {
             let player_rid = record_id_from_field(&row, "player_id")?;
             let pkey = record_id_to_key(&player_rid, "player");
-            let player_record_id = surrealdb::types::RecordId::new("player", pkey.as_str());
-            let player_sel_sql =
-                self.query_with_scope("SELECT * FROM player WHERE id = $record_id");
-            let pres = db
-                .query(&player_sel_sql)
-                .bind(("record_id", player_record_id))
-                .await
-                .ok();
-            let prow: Vec<serde_json::Value> =
-                pres.and_then(|mut r| r.take(idx).ok()).unwrap_or_default();
-            let player = prow.into_iter().next();
+            let player = select_one_by_record_id_scoped(
+                db,
+                "player",
+                &player_rid,
+                self.ns.as_deref(),
+                self.db_name.as_deref(),
+            )
+            .await;
             let handle = player
                 .as_ref()
                 .and_then(|p| p.get("handle").and_then(|x| x.as_str()).map(String::from))

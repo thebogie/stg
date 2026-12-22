@@ -1,6 +1,6 @@
 use crate::api::api_url;
 use crate::api::contests::contest_key_from_any;
-use crate::api::utils::{authenticated_get, authenticated_put};
+use crate::api::utils::{authenticated_get, authenticated_post, authenticated_put};
 use serde::Deserialize;
 use shared::dto::admin::{AdminContestSummary, AdminUpdateContestRequest};
 use shared::dto::contest::ContestDto;
@@ -109,6 +109,22 @@ pub async fn search_admin_venues(query: &str) -> Result<Vec<VenueDto>, String> {
         .await
         .map(|body| body.venues)
         .map_err(|e| format!("Failed to parse venue search: {}", e))
+}
+
+pub async fn create_admin_venue(venue: &VenueDto) -> Result<VenueDto, String> {
+    let response = authenticated_post(&api_url("/api/admin/venues"))
+        .json(venue)
+        .map_err(|e| format!("Failed to serialize venue: {}", e))?
+        .send()
+        .await
+        .map_err(|e| format!("Failed to create venue: {}", e))?;
+    if !response.ok() {
+        return Err(error_from_response(response).await);
+    }
+    response
+        .json::<VenueDto>()
+        .await
+        .map_err(|e| format!("Failed to parse created venue: {}", e))
 }
 
 pub async fn update_admin_venue(id: &str, venue: &VenueDto) -> Result<VenueDto, String> {

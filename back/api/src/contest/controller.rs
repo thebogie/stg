@@ -126,6 +126,7 @@ pub async fn update_contest_handler(
     contest: web::Json<ContestDto>,
     req: HttpRequest,
     repo: web::Data<ContestRepositoryImpl>,
+    db: web::Data<crate::db::Db>,
 ) -> impl Responder {
     if let Err(e) = contest.validate() {
         return HttpResponse::BadRequest().json(serde_json::json!({
@@ -142,7 +143,10 @@ pub async fn update_contest_handler(
     let mut dto = contest.into_inner();
     dto.id = contest_id.clone();
 
-    let existing = match repo.find_by_id(&contest_id).await {
+    let existing = match repo
+        .find_details_by_id_using(&contest_id, db.get_ref())
+        .await
+    {
         Some(c) => c,
         None => {
             return HttpResponse::NotFound().json(serde_json::json!({
@@ -151,31 +155,34 @@ pub async fn update_contest_handler(
         }
     };
 
-    let email_opt = req.extensions().get::<String>().cloned();
-    let caller_id = match email_opt {
-        Some(email) => match repo
-            .player_usecase
-            .repo
-            .find_by_email_for_auth(email.as_str())
-            .await
-        {
-            Some(player) => player.id,
-            None => {
-                return HttpResponse::Unauthorized().json(serde_json::json!({
-                    "error": "user_not_found",
-                }));
-            }
-        },
+    let email = match req.extensions().get::<String>().cloned() {
+        Some(email) => email,
         None => {
             return HttpResponse::Unauthorized().json(serde_json::json!({
                 "error": "not_authenticated",
             }));
         }
     };
-    if existing.creator_id != caller_id {
+    let player = match repo
+        .player_usecase
+        .repo
+        .find_by_email_for_auth(email.as_str())
+        .await
+    {
+        Some(player) => player,
+        None => {
+            return HttpResponse::Unauthorized().json(serde_json::json!({
+                "error": "user_not_found",
+            }));
+        }
+    };
+    let caller_is_admin = player.is_admin || admin_email_from_env(&email);
+    let creator_key = record_id_to_key(&existing.creator_id, "player");
+    let caller_key = record_id_to_key(&player.id, "player");
+    if creator_key != caller_key && !caller_is_admin {
         return HttpResponse::Forbidden().json(serde_json::json!({
             "error": "forbidden",
-            "details": "Only the contest creator can update this contest",
+            "details": "Only the contest creator or an admin can update this contest",
         }));
     }
 

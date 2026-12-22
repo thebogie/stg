@@ -1,7 +1,21 @@
-use crate::api::admin::{search_admin_venues, update_admin_venue};
+use crate::api::admin::{create_admin_venue, search_admin_venues, update_admin_venue};
 use crate::components::common::toast::{Toast, ToastContext, ToastType};
 use shared::dto::venue::VenueDto;
+use shared::models::venue::VenueSource;
 use yew::prelude::*;
+
+fn empty_venue() -> VenueDto {
+    VenueDto {
+        id: String::new(),
+        display_name: String::new(),
+        formatted_address: String::new(),
+        place_id: String::new(),
+        lat: 0.0,
+        lng: 0.0,
+        timezone: "UTC".to_string(),
+        source: VenueSource::Database,
+    }
+}
 
 #[function_component(AdminVenueManagement)]
 pub fn admin_venue_management() -> Html {
@@ -10,6 +24,7 @@ pub fn admin_venue_management() -> Html {
     let results = use_state(Vec::<VenueDto>::new);
     let loading = use_state(|| false);
     let editing = use_state(|| None::<VenueDto>);
+    let creating = use_state(|| None::<VenueDto>);
     let saving = use_state(|| false);
 
     let show_success = {
@@ -84,12 +99,85 @@ pub fn admin_venue_management() -> Html {
         })
     };
 
+    let on_create = {
+        let creating = creating.clone();
+        let saving = saving.clone();
+        let results = results.clone();
+        let query = query.clone();
+        let editing = editing.clone();
+        let show_success = show_success.clone();
+        let show_error = show_error.clone();
+        Callback::from(move |_| {
+            let Some(venue) = (*creating).clone() else {
+                return;
+            };
+            let creating = creating.clone();
+            let saving = saving.clone();
+            let results = results.clone();
+            let query_handle = query.clone();
+            let editing = editing.clone();
+            let show_success = show_success.clone();
+            let show_error = show_error.clone();
+            saving.set(true);
+            wasm_bindgen_futures::spawn_local(async move {
+                match create_admin_venue(&venue).await {
+                    Ok(created) => {
+                        query_handle.set(created.display_name.clone());
+                        creating.set(None);
+                        editing.set(Some(created.clone()));
+                        show_success.emit("Venue added".to_string());
+                        if let Ok(rows) = search_admin_venues(&created.display_name).await {
+                            results.set(rows);
+                        }
+                    }
+                    Err(e) => show_error.emit(e),
+                }
+                saving.set(false);
+            });
+        })
+    };
+
     html! {
         <div class="venues-section space-y-4">
-            <div>
-                <h2 class="text-xl font-semibold">{"Venue management"}</h2>
-                <p class="text-gray-600">{"Search venues and adjust name, address, timezone, and coordinates."}</p>
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                    <h2 class="text-xl font-semibold">{"Venue management"}</h2>
+                    <p class="text-gray-600">{"Add a venue by hand, then search and adjust name, address, timezone, and coordinates."}</p>
+                </div>
+                <button
+                    type="button"
+                    class="action-btn secondary min-h-[44px] flex-shrink-0"
+                    onclick={{
+                        let creating = creating.clone();
+                        let editing = editing.clone();
+                        Callback::from(move |_| {
+                            if creating.is_some() {
+                                creating.set(None);
+                            } else {
+                                editing.set(None);
+                                creating.set(Some(empty_venue()));
+                            }
+                        })
+                    }}
+                >
+                    {if creating.is_some() { "Cancel" } else { "+ Add venue" }}
+                </button>
             </div>
+            if let Some(venue) = (*creating).clone() {
+                <div class="rounded-lg border border-green-200 bg-white p-4 space-y-4 shadow-sm">
+                    <h3 class="text-lg font-semibold text-gray-900">{"Add venue"}</h3>
+                    <p class="text-sm text-gray-600">{"Enter the venue details to store it in the database. Place ID is optional; a manual ID is created if you leave it blank."}</p>
+                    {venue_fields(venue, creating.clone())}
+                    <button
+                        type="button"
+                        class="action-btn primary min-h-[44px]"
+                        onclick={on_create.clone()}
+                        disabled={*saving}
+                    >
+                        {if *saving { "Saving…" } else { "Add venue" }}
+                    </button>
+                </div>
+            }
             <div class="flex flex-col sm:flex-row gap-2">
                 <input
                     type="search"
@@ -123,6 +211,7 @@ pub fn admin_venue_management() -> Html {
                             {results.iter().map(|venue| {
                                 let venue_for_edit = venue.clone();
                                 let editing = editing.clone();
+                                let creating = creating.clone();
                                 html! {
                                     <tr class="border-t border-gray-100">
                                         <td class="px-3 py-2 font-medium">{&venue.display_name}</td>
@@ -132,7 +221,10 @@ pub fn admin_venue_management() -> Html {
                                             <button
                                                 type="button"
                                                 class="text-xs text-blue-700 hover:underline"
-                                                onclick={Callback::from(move |_| editing.set(Some(venue_for_edit.clone())))}
+                                                onclick={Callback::from(move |_| {
+                                                    creating.set(None);
+                                                    editing.set(Some(venue_for_edit.clone()));
+                                                })}
                                             >
                                                 {"Edit"}
                                             </button>
@@ -159,118 +251,7 @@ pub fn admin_venue_management() -> Html {
                             {"Cancel"}
                         </button>
                     </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <label class="block space-y-1 sm:col-span-2">
-                            <span class="text-sm font-medium text-gray-700">{"Name"}</span>
-                            <input
-                                type="text"
-                                class="w-full rounded-md border border-gray-300 px-3 py-2 min-h-[44px]"
-                                value={venue.display_name.clone()}
-                                oninput={{
-                                    let editing = editing.clone();
-                                    Callback::from(move |e: InputEvent| {
-                                        let input: web_sys::HtmlInputElement = e.target_unchecked_into();
-                                        if let Some(mut current) = (*editing).clone() {
-                                            current.display_name = input.value();
-                                            editing.set(Some(current));
-                                        }
-                                    })
-                                }}
-                            />
-                        </label>
-                        <label class="block space-y-1 sm:col-span-2">
-                            <span class="text-sm font-medium text-gray-700">{"Address"}</span>
-                            <input
-                                type="text"
-                                class="w-full rounded-md border border-gray-300 px-3 py-2 min-h-[44px]"
-                                value={venue.formatted_address.clone()}
-                                oninput={{
-                                    let editing = editing.clone();
-                                    Callback::from(move |e: InputEvent| {
-                                        let input: web_sys::HtmlInputElement = e.target_unchecked_into();
-                                        if let Some(mut current) = (*editing).clone() {
-                                            current.formatted_address = input.value();
-                                            editing.set(Some(current));
-                                        }
-                                    })
-                                }}
-                            />
-                        </label>
-                        <label class="block space-y-1">
-                            <span class="text-sm font-medium text-gray-700">{"Timezone"}</span>
-                            <input
-                                type="text"
-                                class="w-full rounded-md border border-gray-300 px-3 py-2 min-h-[44px]"
-                                value={venue.timezone.clone()}
-                                oninput={{
-                                    let editing = editing.clone();
-                                    Callback::from(move |e: InputEvent| {
-                                        let input: web_sys::HtmlInputElement = e.target_unchecked_into();
-                                        if let Some(mut current) = (*editing).clone() {
-                                            current.timezone = input.value();
-                                            editing.set(Some(current));
-                                        }
-                                    })
-                                }}
-                            />
-                        </label>
-                        <label class="block space-y-1">
-                            <span class="text-sm font-medium text-gray-700">{"Place ID"}</span>
-                            <input
-                                type="text"
-                                class="w-full rounded-md border border-gray-300 px-3 py-2 min-h-[44px]"
-                                value={venue.place_id.clone()}
-                                oninput={{
-                                    let editing = editing.clone();
-                                    Callback::from(move |e: InputEvent| {
-                                        let input: web_sys::HtmlInputElement = e.target_unchecked_into();
-                                        if let Some(mut current) = (*editing).clone() {
-                                            current.place_id = input.value();
-                                            editing.set(Some(current));
-                                        }
-                                    })
-                                }}
-                            />
-                        </label>
-                        <label class="block space-y-1">
-                            <span class="text-sm font-medium text-gray-700">{"Latitude"}</span>
-                            <input
-                                type="number"
-                                step="any"
-                                class="w-full rounded-md border border-gray-300 px-3 py-2 min-h-[44px]"
-                                value={venue.lat.to_string()}
-                                oninput={{
-                                    let editing = editing.clone();
-                                    Callback::from(move |e: InputEvent| {
-                                        let input: web_sys::HtmlInputElement = e.target_unchecked_into();
-                                        if let (Some(mut current), Ok(lat)) = ((*editing).clone(), input.value().parse::<f64>()) {
-                                            current.lat = lat;
-                                            editing.set(Some(current));
-                                        }
-                                    })
-                                }}
-                            />
-                        </label>
-                        <label class="block space-y-1">
-                            <span class="text-sm font-medium text-gray-700">{"Longitude"}</span>
-                            <input
-                                type="number"
-                                step="any"
-                                class="w-full rounded-md border border-gray-300 px-3 py-2 min-h-[44px]"
-                                value={venue.lng.to_string()}
-                                oninput={{
-                                    let editing = editing.clone();
-                                    Callback::from(move |e: InputEvent| {
-                                        let input: web_sys::HtmlInputElement = e.target_unchecked_into();
-                                        if let (Some(mut current), Ok(lng)) = ((*editing).clone(), input.value().parse::<f64>()) {
-                                            current.lng = lng;
-                                            editing.set(Some(current));
-                                        }
-                                    })
-                                }}
-                            />
-                        </label>
-                    </div>
+                    {venue_fields(venue, editing.clone())}
                     <button
                         type="button"
                         class="action-btn primary min-h-[44px]"
@@ -281,6 +262,123 @@ pub fn admin_venue_management() -> Html {
                     </button>
                 </div>
             }
+        </div>
+    }
+}
+
+fn venue_fields(venue: VenueDto, state: UseStateHandle<Option<VenueDto>>) -> Html {
+    html! {
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label class="block space-y-1 sm:col-span-2">
+                <span class="text-sm font-medium text-gray-700">{"Name"}</span>
+                <input
+                    type="text"
+                    class="w-full rounded-md border border-gray-300 px-3 py-2 min-h-[44px]"
+                    value={venue.display_name.clone()}
+                    oninput={{
+                        let state = state.clone();
+                        Callback::from(move |e: InputEvent| {
+                            let input: web_sys::HtmlInputElement = e.target_unchecked_into();
+                            if let Some(mut current) = (*state).clone() {
+                                current.display_name = input.value();
+                                state.set(Some(current));
+                            }
+                        })
+                    }}
+                />
+            </label>
+            <label class="block space-y-1 sm:col-span-2">
+                <span class="text-sm font-medium text-gray-700">{"Address"}</span>
+                <input
+                    type="text"
+                    class="w-full rounded-md border border-gray-300 px-3 py-2 min-h-[44px]"
+                    value={venue.formatted_address.clone()}
+                    oninput={{
+                        let state = state.clone();
+                        Callback::from(move |e: InputEvent| {
+                            let input: web_sys::HtmlInputElement = e.target_unchecked_into();
+                            if let Some(mut current) = (*state).clone() {
+                                current.formatted_address = input.value();
+                                state.set(Some(current));
+                            }
+                        })
+                    }}
+                />
+            </label>
+            <label class="block space-y-1">
+                <span class="text-sm font-medium text-gray-700">{"Timezone"}</span>
+                <input
+                    type="text"
+                    class="w-full rounded-md border border-gray-300 px-3 py-2 min-h-[44px]"
+                    value={venue.timezone.clone()}
+                    oninput={{
+                        let state = state.clone();
+                        Callback::from(move |e: InputEvent| {
+                            let input: web_sys::HtmlInputElement = e.target_unchecked_into();
+                            if let Some(mut current) = (*state).clone() {
+                                current.timezone = input.value();
+                                state.set(Some(current));
+                            }
+                        })
+                    }}
+                />
+            </label>
+            <label class="block space-y-1">
+                <span class="text-sm font-medium text-gray-700">{"Place ID (optional)"}</span>
+                <input
+                    type="text"
+                    class="w-full rounded-md border border-gray-300 px-3 py-2 min-h-[44px]"
+                    value={venue.place_id.clone()}
+                    oninput={{
+                        let state = state.clone();
+                        Callback::from(move |e: InputEvent| {
+                            let input: web_sys::HtmlInputElement = e.target_unchecked_into();
+                            if let Some(mut current) = (*state).clone() {
+                                current.place_id = input.value();
+                                state.set(Some(current));
+                            }
+                        })
+                    }}
+                />
+            </label>
+            <label class="block space-y-1">
+                <span class="text-sm font-medium text-gray-700">{"Latitude"}</span>
+                <input
+                    type="number"
+                    step="any"
+                    class="w-full rounded-md border border-gray-300 px-3 py-2 min-h-[44px]"
+                    value={venue.lat.to_string()}
+                    oninput={{
+                        let state = state.clone();
+                        Callback::from(move |e: InputEvent| {
+                            let input: web_sys::HtmlInputElement = e.target_unchecked_into();
+                            if let (Some(mut current), Ok(lat)) = ((*state).clone(), input.value().parse::<f64>()) {
+                                current.lat = lat;
+                                state.set(Some(current));
+                            }
+                        })
+                    }}
+                />
+            </label>
+            <label class="block space-y-1">
+                <span class="text-sm font-medium text-gray-700">{"Longitude"}</span>
+                <input
+                    type="number"
+                    step="any"
+                    class="w-full rounded-md border border-gray-300 px-3 py-2 min-h-[44px]"
+                    value={venue.lng.to_string()}
+                    oninput={{
+                        let state = state.clone();
+                        Callback::from(move |e: InputEvent| {
+                            let input: web_sys::HtmlInputElement = e.target_unchecked_into();
+                            if let (Some(mut current), Ok(lng)) = ((*state).clone(), input.value().parse::<f64>()) {
+                                current.lng = lng;
+                                state.set(Some(current));
+                            }
+                        })
+                    }}
+                />
+            </label>
         </div>
     }
 }

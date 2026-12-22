@@ -701,9 +701,19 @@ pub fn contest_details(props: &ContestDetailsProps) -> Html {
                                 {"Delete contest"}
                             </button>
                         }
+                        if let Some(contest) = contest_details.as_ref() {
+                            if auth.state.is_admin() || viewer_is_contest_creator(contest, &auth) {
+                                <a
+                                    href={format!("/contest/create?edit={}", contest_key_from_any(&contest_id))}
+                                    class="px-3 py-1.5 text-sm font-medium text-white bg-indigo-600 border border-indigo-600 rounded-md hover:bg-indigo-700 transition-colors"
+                                >
+                                    {"Edit contest"}
+                                </a>
+                            }
+                        }
                         if contest_details.is_some() {
                             <a
-                                href={format!("/contest?from={}", contest_key_from_any(&contest_id))}
+                                href={format!("/contest/create?from={}", contest_key_from_any(&contest_id))}
                                 class="px-3 py-1.5 text-sm font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 transition-colors"
                             >
                                 {"Record similar contest"}

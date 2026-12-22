@@ -4,6 +4,7 @@ use crate::api::admin::{
 use crate::components::common::toast::{ToastContext, ToastType};
 use crate::components::common::toast::Toast;
 use chrono::{DateTime, FixedOffset, NaiveDateTime, TimeZone, Utc};
+use crate::api::contests::contest_key_from_any;
 use shared::dto::admin::{AdminContestSummary, AdminUpdateContestRequest};
 use shared::dto::contest::{
     elapsed_minutes_between, format_duration_minutes, ContestDto,
@@ -469,6 +470,12 @@ pub fn admin_contest_management() -> Html {
                         <p class="mt-1">{format!("Players: {}", contest.outcomes.iter().map(|o| {
                             if o.handle.is_empty() { o.player_id.clone() } else { o.handle.clone() }
                         }).collect::<Vec<_>>().join(", "))}</p>
+                        <a
+                            href={format!("/contest/create?edit={}", contest_key_from_any(&contest.id))}
+                            class="inline-block mt-2 text-sm text-indigo-700 hover:underline"
+                        >
+                            {"Edit players, games, and full contest"}
+                        </a>
                     </div>
                     <button
                         type="button"

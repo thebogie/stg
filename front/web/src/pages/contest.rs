@@ -2,7 +2,9 @@ use shared::dto::contest::{elapsed_minutes_between, ContestDto};
 use yew::prelude::*;
 use yew_router::prelude::*;
 
-use crate::api::contests::{get_contest_by_id, submit_contest, upload_contest_image, contest_key_from_any};
+use crate::api::contests::{
+    contest_key_from_any, get_contest_by_id, submit_contest, update_contest, upload_contest_image,
+};
 use crate::api::timezone::{resolve_timezone, resolve_timezone_by_place_id};
 use crate::auth::AuthContext;
 use crate::components::contest::confirmation_modal::ContestConfirmationModal;
@@ -189,6 +191,13 @@ pub fn contest() -> Html {
     let image_preview_url = use_state(|| None::<String>);
     let image_error = use_state(|| None::<String>);
     let error_message = use_state(|| None::<String>);
+    let edit_key = location_query_param("edit")
+        .map(|k| contest_key_from_any(&k))
+        .filter(|k| !k.is_empty());
+    let is_edit = edit_key.is_some();
+    let edit_ready = use_state(|| !is_edit);
+    let editing_contest_id = use_state(|| edit_key.clone());
+    let editing_contest_name = use_state(String::new);
 
     // Reducer for form state — use `use_reducer` (not `use_reducer_eq`): the contest form must
     // re-render on every dispatch so async venue timezone resolution updates the Time & Date chip.
@@ -258,18 +267,20 @@ pub fn contest() -> Html {
     {
         let reducer = reducer.clone();
         use_effect_with(reducer, move |reducer| {
-            // Create a minimal state object with only time/timezone data
-            let minimal_state = ContestFormState {
-                start: reducer.start,
-                stop: reducer.stop,
-                duration_minutes: reducer.duration_minutes,
-                duration_overridden: reducer.duration_overridden,
-                timezone: reducer.timezone.clone(),
-                venue: None,      // Don't persist venue
-                games: vec![],    // Don't persist games
-                outcomes: vec![], // Don't persist outcomes
-            };
-            let _ = LocalStorage::set("contest_form_state", &minimal_state);
+            if location_query_param("edit").is_none() {
+                // Create a minimal state object with only time/timezone data
+                let minimal_state = ContestFormState {
+                    start: reducer.start,
+                    stop: reducer.stop,
+                    duration_minutes: reducer.duration_minutes,
+                    duration_overridden: reducer.duration_overridden,
+                    timezone: reducer.timezone.clone(),
+                    venue: None,      // Don't persist venue
+                    games: vec![],    // Don't persist games
+                    outcomes: vec![], // Don't persist outcomes
+                };
+                let _ = LocalStorage::set("contest_form_state", &minimal_state);
+            }
             || ()
         })
     };
@@ -295,7 +306,9 @@ pub fn contest() -> Html {
                 LocalStorage::get::<bool>("user_selected_venue").unwrap_or(false);
             let current_venue = (*reducer).venue.clone();
 
-            if !user_already_selected && current_venue.is_none() {
+            let skip_preload = location_query_param("edit").is_some()
+                || location_query_param("from").is_some();
+            if !skip_preload && !user_already_selected && current_venue.is_none() {
                 if let Ok(venue_id) = LocalStorage::get::<String>("last_selected_venue_id") {
                     let reducer = reducer.clone();
                     let id = venue_id.clone();
@@ -328,12 +341,62 @@ pub fn contest() -> Html {
         });
     }
 
-    // Duplicate contest from ?from=<contest_key> or tracker session prefill
+    // Edit ?edit=<contest_key>, duplicate from ?from=<contest_key>, or tracker session prefill
     {
         let reducer = reducer.clone();
+        let edit_ready = edit_ready.clone();
+        let error_message = error_message.clone();
+        let auth = auth.clone();
+        let editing_contest_name = editing_contest_name.clone();
         use_effect_with((), move |_| {
             let reducer = reducer.clone();
+            let edit_ready = edit_ready.clone();
+            let error_message = error_message.clone();
+            let auth = auth.clone();
+            let editing_contest_name = editing_contest_name.clone();
             wasm_bindgen_futures::spawn_local(async move {
+                if let Some(edit_from) = location_query_param("edit") {
+                    let key = contest_key_from_any(&edit_from);
+                    match get_contest_by_id(&key).await {
+                        Ok(source) => {
+                            let viewer_id = auth
+                                .state
+                                .player
+                                .as_ref()
+                                .map(|p| contest_key_from_any(&p.id))
+                                .unwrap_or_default();
+                            let creator_id = contest_key_from_any(&source.creator_id);
+                            if !auth.state.is_admin() && (viewer_id.is_empty() || viewer_id != creator_id)
+                            {
+                                error_message.set(Some(
+                                    "Only the contest creator or an admin can edit this contest."
+                                        .to_string(),
+                                ));
+                                edit_ready.set(true);
+                                return;
+                            }
+                            reducer.dispatch(ContestFormAction::SetStart(source.start));
+                            reducer.dispatch(ContestFormAction::SetStop(source.stop));
+                            if let Some(mins) = source.duration_minutes {
+                                reducer.dispatch(ContestFormAction::SetDurationMinutes(mins));
+                            }
+                            reducer.dispatch(ContestFormAction::SetTimezone(
+                                source.venue.timezone.clone(),
+                            ));
+                            reducer.dispatch(ContestFormAction::SetVenue(Some(source.venue)));
+                            reducer.dispatch(ContestFormAction::SetGames(source.games));
+                            reducer.dispatch(ContestFormAction::SetOutcomes(source.outcomes));
+                            editing_contest_name.set(source.name);
+                            let _ = LocalStorage::set("user_selected_venue", true);
+                        }
+                        Err(e) => {
+                            error_message.set(Some(format!("Failed to load contest: {}", e)));
+                        }
+                    }
+                    edit_ready.set(true);
+                    return;
+                }
+
                 if let Ok(tracker_raw) = SessionStorage::get::<String>(TRACKER_SESSION_STORAGE_KEY) {
                     if let Ok(tracker) = serde_json::from_str::<ContestFormState>(&tracker_raw) {
                         let _ = SessionStorage::delete(TRACKER_SESSION_STORAGE_KEY);
@@ -380,10 +443,15 @@ pub fn contest() -> Html {
 
     let on_back = {
         let navigator = navigator.clone();
+        let editing_contest_id = editing_contest_id.clone();
         Callback::from(move |_| {
             // Clear the session flag when navigating away
             let _ = LocalStorage::set("user_selected_venue", false);
-            navigator.push(&Route::Home);
+            if let Some(id) = (*editing_contest_id).clone() {
+                navigator.push(&Route::ContestDetails { contest_id: id });
+            } else {
+                navigator.push(&Route::Home);
+            }
         })
     };
 
@@ -560,6 +628,8 @@ pub fn contest() -> Html {
         let contest_data = contest_data.clone();
         let state = reducer.clone();
         let error_message = error_message.clone();
+        let editing_contest_id = editing_contest_id.clone();
+        let editing_contest_name = editing_contest_name.clone();
         Callback::from(move |()| {
             // Clear any previous errors
             error_message.set(None);
@@ -567,6 +637,8 @@ pub fn contest() -> Html {
             let show_confirmation = show_confirmation.clone();
             let contest_data = contest_data.clone();
             let state_for_submit = state.clone();
+            let editing_contest_id = (*editing_contest_id).clone();
+            let editing_contest_name = (*editing_contest_name).clone();
             wasm_bindgen_futures::spawn_local(async move {
                 log!(format!(
                     "Contest submit - current state venue: {:?}",
@@ -596,8 +668,11 @@ pub fn contest() -> Html {
                 }
 
                 let contest_dto = ContestDto {
-                    id: format!("contest/{}", uuid::Uuid::new_v4()),
-                    name: String::new(),
+                    id: editing_contest_id
+                        .as_ref()
+                        .map(|id| format!("contest/{}", id))
+                        .unwrap_or_else(|| format!("contest/{}", uuid::Uuid::new_v4())),
+                    name: editing_contest_name,
                     start: state_for_submit.start,
                     stop: state_for_submit.stop,
                     duration_minutes: Some(state_for_submit.duration_minutes),
@@ -647,6 +722,7 @@ pub fn contest() -> Html {
         let pending_image = pending_image.clone();
         let image_preview_url = image_preview_url.clone();
         let image_error = image_error.clone();
+        let editing_contest_id = editing_contest_id.clone();
         Callback::from(move |_| {
             if let Some(mut contest) = (*contest_data).clone() {
                 // Use latest form state (scores/outcomes may change after opening review).
@@ -668,7 +744,28 @@ pub fn contest() -> Html {
                 let pending_image = pending_image.clone();
                 let image_preview_url = image_preview_url.clone();
                 let image_error = image_error.clone();
+                let editing_contest_id = (*editing_contest_id).clone();
                 wasm_bindgen_futures::spawn_local(async move {
+                    if let Some(edit_id) = editing_contest_id {
+                        contest.id = format!("contest/{}", edit_id);
+                        match update_contest(&edit_id, contest).await {
+                            Ok(_) => {
+                                is_submitting.set(false);
+                                navigator.push(&Route::ContestDetails {
+                                    contest_id: edit_id,
+                                });
+                                if let Some(w) = web_sys::window() {
+                                    let _ = w.scroll_to_with_x_and_y(0.0, 0.0);
+                                }
+                            }
+                            Err(err) => {
+                                error_message
+                                    .set(Some(format!("Failed to update contest: {}", err)));
+                                is_submitting.set(false);
+                            }
+                        }
+                        return;
+                    }
                     let image_upload = (*pending_image).clone();
                     match submit_contest(contest).await {
                         Ok(saved) => {
@@ -713,13 +810,15 @@ pub fn contest() -> Html {
         <div class="min-h-screen bg-gray-50">
             <header class="app-bar-material px-3 py-3 sm:p-4">
                 <div class="mx-auto flex max-w-4xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <h1 class="text-lg sm:text-xl font-medium text-gray-900">{"Record Contest"}</h1>
+                    <h1 class="text-lg sm:text-xl font-medium text-gray-900">
+                        {if is_edit { "Edit Contest" } else { "Record Contest" }}
+                    </h1>
                     <button
                         onclick={on_back}
                         type="button"
                         class="btn-material-secondary w-full sm:w-auto min-h-[44px] shrink-0"
                     >
-                        {"Back to Home"}
+                        {if is_edit { "Back to contest" } else { "Back to Home" }}
                     </button>
                 </div>
             </header>
@@ -731,10 +830,21 @@ pub fn contest() -> Html {
                         </div>
                     }
                     if auth.state.player.is_some() {
-                        if *is_submitting {
+                        if is_edit && !*edit_ready {
                             <div class="text-center py-8">
                                 <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500"></div>
-                                <p class="mt-2 text-gray-600">{"Recording contest..."}</p>
+                                <p class="mt-2 text-gray-600">{"Loading contest..."}</p>
+                            </div>
+                        } else if is_edit && (*reducer).outcomes.is_empty() && error_message.is_some() {
+                            <div class="text-center text-gray-600 py-8">
+                                {"This contest could not be opened for editing."}
+                            </div>
+                        } else if *is_submitting {
+                            <div class="text-center py-8">
+                                <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500"></div>
+                                <p class="mt-2 text-gray-600">
+                                    {if is_edit { "Saving contest..." } else { "Recording contest..." }}
+                                </p>
                             </div>
                         } else {
                             <ContestForm
@@ -760,6 +870,9 @@ pub fn contest() -> Html {
                                 image_preview_url={(*image_preview_url).clone()}
                                 image_error={(*image_error).clone()}
                                 locked={*show_confirmation}
+                                submit_idle_label={if is_edit { Some("Save contest".to_string()) } else { None }}
+                                preload_last_game={!is_edit && location_query_param("from").is_none()}
+                                hide_image={is_edit}
                             />
                             <ContestConfirmationModal
                                 contest={(*contest_data).clone()}
@@ -774,6 +887,7 @@ pub fn contest() -> Html {
                                 on_confirm={on_confirmation_confirm}
                                 on_cancel={on_confirmation_cancel.clone()}
                                 on_edit={on_confirmation_cancel}
+                                confirm_label={if is_edit { Some("Confirm & save contest".to_string()) } else { None }}
                             />
                         }
                     } else {
