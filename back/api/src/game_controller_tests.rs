@@ -3,12 +3,13 @@ mod game_controller_tests {
     use crate::game::repository::GameRepository;
     // GameUseCase and GameUseCaseImpl are used implicitly by the handler implementations
     use crate::game::controller::{
-        create_game_handler_impl, delete_game_handler_impl, get_all_games_handler_impl,
-        get_game_handler_impl, update_game_handler_impl,
+        browse_games_handler_impl, create_game_handler_impl, delete_game_handler_impl,
+        get_all_games_handler_impl, get_game_handler_impl, update_game_handler_impl,
     };
     use actix_web::test;
     use actix_web::web;
     use actix_web::App;
+    use shared::dto::common::PagedList;
     use shared::dto::game::GameDto;
     use shared::models::game::{Game, GameSource};
     use std::sync::Arc;
@@ -205,6 +206,44 @@ mod game_controller_tests {
         assert_eq!(body.len(), 2);
         assert_eq!(body[0].name, "Game 1");
         assert_eq!(body[1].name, "Game 2");
+    }
+
+    #[tokio::test]
+    async fn test_browse_games_handler_pages_results() {
+        let repo = MockGameRepository::new();
+        for i in 1..=3 {
+            repo.add_game(Game {
+                id: format!("game/test{i}"),
+                rev: "1".to_string(),
+                name: format!("Game {i}"),
+                description: None,
+                year_published: None,
+                bgg_id: None,
+                source: GameSource::Database,
+            })
+            .await;
+        }
+
+        let app = test::init_service(App::new().app_data(web::Data::new(repo)).service(
+            web::scope("/games").route(
+                "/browse",
+                web::get().to(browse_games_handler_impl::<MockGameRepository>),
+            ),
+        ))
+        .await;
+
+        let req = test::TestRequest::get()
+            .uri("/games/browse?page=2&page_size=2")
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+
+        let body: PagedList<GameDto> = test::read_body_json(resp).await;
+        assert_eq!(body.total, 3);
+        assert_eq!(body.page, 2);
+        assert_eq!(body.page_size, 2);
+        assert_eq!(body.items.len(), 1);
+        assert_eq!(body.items[0].name, "Game 3");
     }
 
     #[tokio::test]

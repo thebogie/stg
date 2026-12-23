@@ -3,6 +3,7 @@ _build/
 
 # Rust — commit Cargo.lock for this application workspace (reproducible CI and local builds).
 target/
+target-sandbox/
 **/*.rs.bk
 
 # Node — commit lockfiles (package-lock.json, etc.) for reproducible installs.

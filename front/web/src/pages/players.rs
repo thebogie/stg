@@ -1,95 +1,41 @@
-use crate::api::players::search_players;
+use crate::api::players::browse_players;
+use crate::components::catalog::{PaginationBar, CATALOG_PAGE_SIZE};
 use crate::components::user_feedback::{ListSkeleton, LoadError};
 use crate::Route;
+use gloo_timers::callback::Timeout;
 use shared::dto::player::PlayerDto;
+use shared::PagedList;
 use wasm_bindgen_futures::spawn_local;
+use yew::functional::use_mut_ref;
 use yew::prelude::*;
 use yew_router::prelude::use_navigator;
-
-const DIRECTORY_LIMIT: u32 = 50;
-const SEARCH_LIMIT: u32 = 50;
 
 #[function_component(Players)]
 pub fn players() -> Html {
     let navigator = use_navigator().unwrap();
 
-    let draft_query = use_state(|| String::new());
-    let query = use_state(|| String::new());
-    let players_state = use_state(|| None::<Vec<PlayerDto>>);
-    let loading = use_state(|| false);
+    let draft_query = use_state(String::new);
+    let query = use_state(String::new);
+    let page = use_state(|| 1u32);
+    let players_state = use_state(|| None::<PagedList<PlayerDto>>);
+    let loading = use_state(|| true);
     let error = use_state(|| None::<String>);
+    let search_timeout = use_mut_ref(|| None::<Timeout>);
 
-    let on_query_change = {
-        let draft_query = draft_query.clone();
-        Callback::from(move |e: InputEvent| {
-            let input: web_sys::HtmlInputElement = e.target_unchecked_into();
-            draft_query.set(input.value());
-        })
-    };
-
-    let apply_filters = {
-        let query = query.clone();
-        let draft_query = draft_query.clone();
+    let load_page = {
+        let players_state = players_state.clone();
         let loading = loading.clone();
         let error = error.clone();
-        let players_state = players_state.clone();
-
-        Callback::from(move |_| {
-            let search_query = (*draft_query).clone();
-            query.set(search_query.clone());
-
+        Callback::from(move |(search_query, page_num): (String, u32)| {
             loading.set(true);
             error.set(None);
-
+            let players_state = players_state.clone();
             let loading = loading.clone();
             let error = error.clone();
-            let players_state = players_state.clone();
-
             spawn_local(async move {
-                let q = search_query.trim();
-                let limit = if q.is_empty() {
-                    DIRECTORY_LIMIT
-                } else {
-                    SEARCH_LIMIT
-                };
-                let result = search_players(q, limit).await;
-
-                loading.set(false);
-                match result {
-                    Ok(list) => {
-                        players_state.set(Some(list));
-                        error.set(None);
-                    }
-                    Err(e) => {
-                        error.set(Some(e));
-                        players_state.set(None);
-                    }
-                }
-            });
-        })
-    };
-
-    let clear_filters = {
-        let draft_query = draft_query.clone();
-        let query = query.clone();
-        let players_state = players_state.clone();
-        let error = error.clone();
-        let loading = loading.clone();
-
-        Callback::from(move |_| {
-            draft_query.set(String::new());
-            query.set(String::new());
-            error.set(None);
-
-            loading.set(true);
-            let loading = loading.clone();
-            let players_state = players_state.clone();
-            let error = error.clone();
-
-            spawn_local(async move {
-                match search_players("", DIRECTORY_LIMIT).await {
-                    Ok(list) => {
-                        players_state.set(Some(list));
+                match browse_players(search_query.trim(), page_num, CATALOG_PAGE_SIZE).await {
+                    Ok(page) => {
+                        players_state.set(Some(page));
                         error.set(None);
                     }
                     Err(e) => {
@@ -103,68 +49,75 @@ pub fn players() -> Html {
     };
 
     {
-        let loading = loading.clone();
-        let players_state = players_state.clone();
-        let error = error.clone();
-
-        use_effect_with((), move |_| {
-            loading.set(true);
-            error.set(None);
-
-            let loading = loading.clone();
-            let players_state = players_state.clone();
-            let error = error.clone();
-
-            spawn_local(async move {
-                match search_players("", DIRECTORY_LIMIT).await {
-                    Ok(list) => {
-                        players_state.set(Some(list));
-                        error.set(None);
-                    }
-                    Err(e) => {
-                        error.set(Some(e));
-                        players_state.set(None);
-                    }
-                }
-                loading.set(false);
-            });
-
+        let query = query.clone();
+        let page = page.clone();
+        let load_page = load_page.clone();
+        use_effect_with(((*query).clone(), *page), move |(q, p)| {
+            load_page.emit((q.clone(), *p));
             || ()
         });
     }
 
+    let schedule_query = {
+        let query = query.clone();
+        let page = page.clone();
+        let search_timeout = search_timeout.clone();
+        Callback::from(move |next_query: String| {
+            let query = query.clone();
+            let page = page.clone();
+            *search_timeout.borrow_mut() = Some(Timeout::new(300, move || {
+                query.set(next_query);
+                page.set(1);
+            }));
+        })
+    };
+
+    let on_query_change = {
+        let draft_query = draft_query.clone();
+        let schedule_query = schedule_query.clone();
+        Callback::from(move |e: InputEvent| {
+            let input: web_sys::HtmlInputElement = e.target_unchecked_into();
+            let value = input.value();
+            draft_query.set(value.clone());
+            schedule_query.emit(value);
+        })
+    };
+
+    let apply_filters = {
+        let query = query.clone();
+        let draft_query = draft_query.clone();
+        let page = page.clone();
+        let search_timeout = search_timeout.clone();
+        Callback::from(move |_| {
+            *search_timeout.borrow_mut() = None;
+            query.set((*draft_query).clone());
+            page.set(1);
+        })
+    };
+
+    let clear_filters = {
+        let draft_query = draft_query.clone();
+        let query = query.clone();
+        let page = page.clone();
+        let search_timeout = search_timeout.clone();
+        Callback::from(move |_| {
+            *search_timeout.borrow_mut() = None;
+            draft_query.set(String::new());
+            query.set(String::new());
+            page.set(1);
+        })
+    };
+
+    let on_page_change = {
+        let page = page.clone();
+        Callback::from(move |next: u32| page.set(next.max(1)))
+    };
+
     let retry_load = {
         let query = query.clone();
-        let loading = loading.clone();
-        let error = error.clone();
-        let players_state = players_state.clone();
-        Callback::from(move |_| {
-            let search_query = (*query).clone();
-            loading.set(true);
-            error.set(None);
-            let loading = loading.clone();
-            let error = error.clone();
-            let players_state = players_state.clone();
-            spawn_local(async move {
-                let q = search_query.trim();
-                let limit = if q.is_empty() {
-                    DIRECTORY_LIMIT
-                } else {
-                    SEARCH_LIMIT
-                };
-                match search_players(q, limit).await {
-                    Ok(list) => {
-                        players_state.set(Some(list));
-                        error.set(None);
-                    }
-                    Err(e) => {
-                        error.set(Some(e));
-                        players_state.set(None);
-                    }
-                }
-                loading.set(false);
-            });
-        })
+        let page = page.clone();
+        let load_page = load_page.clone();
+        Callback::from(move |_| load_page.emit(((*query).clone(), *page)))
     };
 
     let filter_chips = if !query.is_empty() {
@@ -234,8 +187,8 @@ pub fn players() -> Html {
                             detail={error_msg.clone()}
                             on_retry={retry_load.clone()}
                         />
-                    } else if let Some(player_list) = &*players_state {
-                        if player_list.is_empty() {
+                    } else if let Some(page_data) = &*players_state {
+                        if page_data.items.is_empty() {
                             <div class="p-8 text-center">
                                 <h3 class="text-lg font-medium text-gray-900 mb-2">{"No players found"}</h3>
                                 <p class="text-gray-500">{"Try a different search term."}</p>
@@ -257,7 +210,7 @@ pub fn players() -> Html {
                                         </tr>
                                     </thead>
                                     <tbody class="bg-white divide-y divide-gray-200">
-                                        {for player_list.iter().map(|player| {
+                                        {for page_data.items.iter().map(|player| {
                                             let player_id = player.id.clone();
                                             let navigator = navigator.clone();
                                             html! {
@@ -282,6 +235,12 @@ pub fn players() -> Html {
                                     </tbody>
                                 </table>
                             </div>
+                            <PaginationBar
+                                page={page_data.page}
+                                page_size={page_data.page_size}
+                                total={page_data.total}
+                                on_page_change={on_page_change}
+                            />
                         }
                     } else {
                         <div class="p-8 text-center text-gray-500">{"No data"}</div>

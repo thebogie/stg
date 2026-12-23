@@ -1,8 +1,12 @@
-use crate::api::games::{get_all_games, search_games};
+use crate::api::games::browse_games;
+use crate::components::catalog::{PaginationBar, CATALOG_PAGE_SIZE};
 use crate::components::user_feedback::{ListSkeleton, LoadError};
 use crate::Route;
+use gloo_timers::callback::Timeout;
 use shared::dto::game::GameDto;
+use shared::PagedList;
 use wasm_bindgen_futures::spawn_local;
+use yew::functional::use_mut_ref;
 use yew::prelude::*;
 use yew_router::prelude::*;
 
@@ -10,142 +14,112 @@ use yew_router::prelude::*;
 pub fn games() -> Html {
     let navigator = use_navigator().unwrap();
 
-    // Search state
-    let draft_query = use_state(|| String::new());
-    let query = use_state(|| String::new());
-    let games = use_state(|| None::<Vec<GameDto>>);
-    let loading = use_state(|| false);
+    let draft_query = use_state(String::new);
+    let query = use_state(String::new);
+    let page = use_state(|| 1u32);
+    let results = use_state(|| None::<PagedList<GameDto>>);
+    let loading = use_state(|| true);
     let error = use_state(|| None::<String>);
+    let search_timeout = use_mut_ref(|| None::<Timeout>);
 
-    // Callbacks
+    let load_page = {
+        let results = results.clone();
+        let loading = loading.clone();
+        let error = error.clone();
+        Callback::from(move |(search_query, page_num): (String, u32)| {
+            loading.set(true);
+            error.set(None);
+            let results = results.clone();
+            let loading = loading.clone();
+            let error = error.clone();
+            spawn_local(async move {
+                match browse_games(&search_query, page_num, CATALOG_PAGE_SIZE).await {
+                    Ok(page) => {
+                        results.set(Some(page));
+                        error.set(None);
+                    }
+                    Err(e) => {
+                        error.set(Some(e));
+                        results.set(None);
+                    }
+                }
+                loading.set(false);
+            });
+        })
+    };
+
+    {
+        let query = query.clone();
+        let page = page.clone();
+        let load_page = load_page.clone();
+        use_effect_with(((*query).clone(), *page), move |(q, p)| {
+            load_page.emit((q.clone(), *p));
+            || ()
+        });
+    }
+
+    let schedule_query = {
+        let query = query.clone();
+        let page = page.clone();
+        let search_timeout = search_timeout.clone();
+        Callback::from(move |next_query: String| {
+            let query = query.clone();
+            let page = page.clone();
+            *search_timeout.borrow_mut() = Some(Timeout::new(300, move || {
+                query.set(next_query);
+                page.set(1);
+            }));
+        })
+    };
+
     let on_query_change = {
         let draft_query = draft_query.clone();
+        let schedule_query = schedule_query.clone();
         Callback::from(move |e: InputEvent| {
             let input: web_sys::HtmlInputElement = e.target_unchecked_into();
-            draft_query.set(input.value());
+            let value = input.value();
+            draft_query.set(value.clone());
+            schedule_query.emit(value);
         })
     };
 
     let apply_filters = {
         let query = query.clone();
         let draft_query = draft_query.clone();
-        let loading = loading.clone();
-        let error = error.clone();
-        let games = games.clone();
-        let navigator = navigator.clone();
-
+        let page = page.clone();
+        let search_timeout = search_timeout.clone();
         Callback::from(move |_| {
-            let search_query = (*draft_query).clone();
-            query.set(search_query.clone());
-
-            loading.set(true);
-            error.set(None);
-
-            let loading = loading.clone();
-            let error = error.clone();
-            let games = games.clone();
-            let _navigator = navigator.clone();
-
-            spawn_local(async move {
-                let result = if search_query.is_empty() {
-                    get_all_games().await
-                } else {
-                    search_games(&search_query).await
-                };
-
-                loading.set(false);
-                match result {
-                    Ok(game_list) => {
-                        games.set(Some(game_list));
-                        error.set(None);
-                    }
-                    Err(e) => {
-                        error.set(Some(e));
-                        games.set(None);
-                    }
-                }
-            });
+            *search_timeout.borrow_mut() = None;
+            query.set((*draft_query).clone());
+            page.set(1);
         })
     };
 
     let clear_filters = {
         let draft_query = draft_query.clone();
         let query = query.clone();
-        let games = games.clone();
-        let error = error.clone();
-
+        let page = page.clone();
+        let search_timeout = search_timeout.clone();
         Callback::from(move |_| {
+            *search_timeout.borrow_mut() = None;
             draft_query.set(String::new());
             query.set(String::new());
-            games.set(None);
-            error.set(None);
+            page.set(1);
         })
     };
 
-    // Load all games on mount
-    {
-        let loading = loading.clone();
-        let games = games.clone();
-        let error = error.clone();
-
-        use_effect_with((), move |_| {
-            loading.set(true);
-            error.set(None);
-
-            let loading = loading.clone();
-            let games = games.clone();
-            let error = error.clone();
-
-            spawn_local(async move {
-                match get_all_games().await {
-                    Ok(game_list) => {
-                        games.set(Some(game_list));
-                        error.set(None);
-                    }
-                    Err(e) => {
-                        error.set(Some(e));
-                        games.set(None);
-                    }
-                }
-                loading.set(false);
-            });
-        });
-    }
+    let on_page_change = {
+        let page = page.clone();
+        Callback::from(move |next: u32| page.set(next.max(1)))
+    };
 
     let retry_load = {
         let query = query.clone();
-        let loading = loading.clone();
-        let error = error.clone();
-        let games = games.clone();
-        Callback::from(move |_| {
-            let search_query = (*query).clone();
-            loading.set(true);
-            error.set(None);
-            let loading = loading.clone();
-            let error = error.clone();
-            let games = games.clone();
-            spawn_local(async move {
-                let result = if search_query.is_empty() {
-                    get_all_games().await
-                } else {
-                    search_games(&search_query).await
-                };
-                loading.set(false);
-                match result {
-                    Ok(game_list) => {
-                        games.set(Some(game_list));
-                        error.set(None);
-                    }
-                    Err(e) => {
-                        error.set(Some(e));
-                        games.set(None);
-                    }
-                }
-            });
-        })
+        let page = page.clone();
+        let load_page = load_page.clone();
+        Callback::from(move |_| load_page.emit(((*query).clone(), *page)))
     };
 
-    // Filter chips
     let filter_chips = if !query.is_empty() {
         html! {
             <div class="flex items-center gap-2 mb-4">
@@ -166,7 +140,6 @@ pub fn games() -> Html {
                     <p class="mt-2 text-gray-600">{"Browse and search games in your collection"}</p>
                 </div>
 
-                // Search and filters
                 <div class="bg-white shadow rounded-lg p-6 mb-6">
                     <div class="flex flex-col sm:flex-row gap-4">
                         <div class="flex-1">
@@ -201,7 +174,6 @@ pub fn games() -> Html {
                     {filter_chips}
                 </div>
 
-                // Results
                 <div class="bg-white shadow rounded-lg">
                     if *loading {
                         <ListSkeleton rows={8} />
@@ -211,19 +183,37 @@ pub fn games() -> Html {
                             detail={error_msg.clone()}
                             on_retry={retry_load.clone()}
                         />
-                    } else if let Some(game_list) = &*games {
-                        if game_list.is_empty() {
+                    } else if let Some(page_data) = &*results {
+                        if page_data.items.is_empty() {
                             <div class="p-8 text-center">
-                                <div class="text-gray-400 mb-4">
-                                    <svg class="mx-auto h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.172 16.172a4 4 0 015.656 0M9 12h6m-6-4h6m2 5.291A7.962 7.962 0 0112 15c-2.34 0-4.29-1.009-5.824-2.571" />
-                                    </svg>
-                                </div>
                                 <h3 class="text-lg font-medium text-gray-900 mb-2">{"No Games Found"}</h3>
                                 <p class="text-gray-500">{"Try adjusting your search criteria"}</p>
                             </div>
                         } else {
-                            <div class="overflow-x-auto">
+                            <div class="md:hidden divide-y divide-gray-200" data-testid="game-cards">
+                                {for page_data.items.iter().map(|game| {
+                                    let game_id = game.id.clone();
+                                    let navigator = navigator.clone();
+                                    html! {
+                                        <button
+                                            type="button"
+                                            class="w-full text-left p-4 hover:bg-gray-50"
+                                            onclick={Callback::from(move |_| {
+                                                navigator.push(&Route::GameDetails { game_id: game_id.clone() });
+                                            })}
+                                        >
+                                            <div class="text-sm font-medium text-gray-900">{&game.name}</div>
+                                            <div class="mt-1 text-sm text-gray-500">
+                                                {game.year_published.map(|y| y.to_string()).unwrap_or_else(|| "Year unknown".to_string())}
+                                            </div>
+                                            if let Some(description) = &game.description {
+                                                <div class="mt-1 text-sm text-gray-500 line-clamp-2">{description}</div>
+                                            }
+                                        </button>
+                                    }
+                                })}
+                            </div>
+                            <div class="hidden md:block overflow-x-auto">
                                 <table class="min-w-full divide-y divide-gray-200">
                                     <thead class="bg-gray-50">
                                         <tr>
@@ -242,7 +232,7 @@ pub fn games() -> Html {
                                         </tr>
                                     </thead>
                                     <tbody class="bg-white divide-y divide-gray-200">
-                                        {for game_list.iter().map(|game| {
+                                        {for page_data.items.iter().map(|game| {
                                             let game_id = game.id.clone();
                                             let navigator = navigator.clone();
                                             html! {
@@ -279,17 +269,13 @@ pub fn games() -> Html {
                                     </tbody>
                                 </table>
                             </div>
+                            <PaginationBar
+                                page={page_data.page}
+                                page_size={page_data.page_size}
+                                total={page_data.total}
+                                on_page_change={on_page_change}
+                            />
                         }
-                    } else {
-                        <div class="p-8 text-center">
-                            <div class="text-gray-400 mb-4">
-                                <svg class="mx-auto h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.172 16.172a4 4 0 015.656 0M9 12h6m-6-4h6m2 5.291A7.962 7.962 0 0112 15c-2.34 0-4.29-1.009-5.824-2.571" />
-                                </svg>
-                            </div>
-                            <h3 class="text-lg font-medium text-gray-900 mb-2">{"No Games Loaded"}</h3>
-                            <p class="text-gray-500">{"Click Search to load games"}</p>
-                        </div>
                     }
                 </div>
             </div>

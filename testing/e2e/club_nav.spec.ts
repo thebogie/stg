@@ -25,23 +25,51 @@ async function requireClubSession(page: Page) {
   await expectLoggedIn(page);
 }
 
-async function firstSearchItem(
-  page: Page,
-  path: string,
-): Promise<Record<string, unknown> | null> {
+function searchItems(body: unknown): Record<string, unknown>[] {
+  if (Array.isArray(body)) {
+    return body as Record<string, unknown>[];
+  }
+  if (body && typeof body === 'object' && Array.isArray((body as { items?: unknown[] }).items)) {
+    return (body as { items: Record<string, unknown>[] }).items;
+  }
+  return [];
+}
+
+function contestHasParticipantLinks(contest: Record<string, unknown>): boolean {
+  const outcomes = Array.isArray(contest.outcomes) ? contest.outcomes : [];
+  return outcomes.some((outcome) => {
+    if (!outcome || typeof outcome !== 'object') return false;
+    const playerId = String(
+      (outcome as { player_id?: unknown; playerId?: unknown }).player_id ||
+        (outcome as { playerId?: unknown }).playerId ||
+        '',
+    );
+    return recordKey(playerId).length > 0;
+  });
+}
+
+async function searchContests(page: Page, path: string): Promise<Record<string, unknown>[]> {
   const session_id = await storedSessionId(page);
   const res = await page.request.get(`${e2eApiBase()}${path}`, {
     headers: bearerAuth(session_id),
   });
-  if (!res.ok()) return null;
-  const body = (await res.json()) as unknown;
-  if (Array.isArray(body)) {
-    return (body[0] as Record<string, unknown>) ?? null;
-  }
-  if (body && typeof body === 'object' && Array.isArray((body as { items?: unknown[] }).items)) {
-    return ((body as { items: Record<string, unknown>[] }).items[0] ?? null);
-  }
-  return null;
+  if (!res.ok()) return [];
+  return searchItems(await res.json());
+}
+
+async function firstSearchItem(
+  page: Page,
+  path: string,
+): Promise<Record<string, unknown> | null> {
+  return (await searchContests(page, path))[0] ?? null;
+}
+
+async function firstContestWithParticipants(page: Page): Promise<Record<string, unknown> | null> {
+  const contests = await searchContests(
+    page,
+    '/api/contests/search?scope=all&page=1&page_size=50&sort_by=start&sort_dir=desc',
+  );
+  return contests.find(contestHasParticipantLinks) ?? null;
 }
 
 test.describe('Signed-in club navigation', () => {
@@ -70,11 +98,8 @@ test.describe('Signed-in club navigation', () => {
   });
 
   test('contest details link participants and return to contests', async ({ page }) => {
-    const contest = await firstSearchItem(
-      page,
-      '/api/contests/search?scope=all&page=1&page_size=1&sort_by=start&sort_dir=desc',
-    );
-    test.skip(!contest, 'No contests available');
+    const contest = await firstContestWithParticipants(page);
+    test.skip(!contest, 'No contest with participants available');
 
     const contestId = recordKey(String(contest!._id || contest!.id || ''));
     test.skip(!contestId, 'Contest id missing');

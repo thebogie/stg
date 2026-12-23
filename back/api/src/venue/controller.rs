@@ -2,8 +2,26 @@ use crate::surreal_helpers::canonical_id_from_http_path_param;
 use crate::venue::repository::{VenueRepository, VenueRepositoryImpl};
 use crate::venue::usecase::{VenueUseCase, VenueUseCaseImpl};
 use actix_web::{delete, get, post, put, web, HttpResponse, Responder};
+use shared::dto::common::PagedList;
 use shared::dto::venue::VenueDto;
 use validator::Validate;
+
+fn browse_params(
+    query: &std::collections::HashMap<String, String>,
+) -> (String, u32, u32) {
+    let q = query.get("query").cloned().unwrap_or_default();
+    let page = query
+        .get("page")
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(1)
+        .max(1);
+    let page_size = query
+        .get("page_size")
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(20)
+        .clamp(1, 100);
+    (q, page, page_size)
+}
 
 pub async fn get_venue_handler_impl<R>(
     path: web::Path<String>,
@@ -59,6 +77,32 @@ where
 #[get("")]
 pub async fn get_all_venues_handler(repo: web::Data<VenueRepositoryImpl>) -> impl Responder {
     get_all_venues_handler_impl::<VenueRepositoryImpl>(repo).await
+}
+
+pub async fn browse_venues_handler_impl<R>(
+    query: web::Query<std::collections::HashMap<String, String>>,
+    repo: web::Data<R>,
+) -> impl Responder
+where
+    R: VenueRepository + Clone + 'static,
+{
+    let (q, page, page_size) = browse_params(&query);
+    let (venues, total) = repo.browse(&q, page, page_size).await;
+    let items: Vec<VenueDto> = venues.iter().map(VenueDto::from).collect();
+    HttpResponse::Ok().json(PagedList {
+        items,
+        total,
+        page,
+        page_size,
+    })
+}
+
+#[get("/browse")]
+pub async fn browse_venues_handler(
+    query: web::Query<std::collections::HashMap<String, String>>,
+    repo: web::Data<VenueRepositoryImpl>,
+) -> impl Responder {
+    browse_venues_handler_impl::<VenueRepositoryImpl>(query, repo).await
 }
 
 pub async fn create_venue_handler_impl<R>(

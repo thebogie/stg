@@ -41,6 +41,25 @@ pub trait PlayerRepository: Send + Sync {
     async fn search_players(&self, query: &str, limit: u32, include_inactive: bool) -> Vec<Player>;
     /// Players ordered by handle for directory browsing when the search box is empty.
     async fn list_players_directory(&self, limit: u32) -> Vec<Player>;
+    /// Paginated directory/search for the Players catalog.
+    async fn browse_players(&self, query: &str, page: u32, page_size: u32) -> (Vec<Player>, u64) {
+        let page = page.max(1);
+        let page_size = page_size.clamp(1, 100);
+        let fetch_limit = page.saturating_mul(page_size).clamp(1, 100);
+        let all = if query.trim().is_empty() {
+            self.list_players_directory(fetch_limit).await
+        } else {
+            self.search_players(query.trim(), fetch_limit, false).await
+        };
+        let total = all.len() as u64;
+        let start = ((page - 1) * page_size) as usize;
+        let items = all
+            .into_iter()
+            .skip(start)
+            .take(page_size as usize)
+            .collect();
+        (items, total)
+    }
     async fn create(&self, player: Player) -> Result<Player, String>;
     async fn update(&self, player: Player) -> Result<Player, String>;
     async fn find_by_handle(&self, handle: &str) -> Option<Player>;
@@ -165,6 +184,13 @@ fn row_to_player(r: PlayerRow) -> Option<Player> {
         is_admin: r.is_admin.unwrap_or(false),
         is_active: r.is_active.unwrap_or(true),
     })
+}
+
+fn count_from_rows(rows: &[serde_json::Value]) -> u64 {
+    rows.first()
+        .and_then(|row| row.get("c").or_else(|| row.get("count")))
+        .and_then(|v| v.as_u64().or_else(|| v.as_i64().map(|n| n.max(0) as u64)))
+        .unwrap_or(0)
 }
 
 /// Map a Surreal record (Value) to Player. Record has id (record id), and stored fields.
@@ -693,6 +719,78 @@ impl PlayerRepository for PlayerRepositoryImpl {
         rows.into_iter()
             .filter_map(|v| value_to_player(&v))
             .collect()
+    }
+
+    async fn browse_players(&self, query: &str, page: u32, page_size: u32) -> (Vec<Player>, u64) {
+        let page = page.max(1);
+        let page_size = page_size.clamp(1, 100);
+        let start = ((page - 1) * page_size) as i64;
+        let limit = page_size as i64;
+        let q = query.trim().to_string();
+        let active_filter = "(isActive == NONE OR isActive == true)";
+
+        let (count_core, list_core) = if q.is_empty() {
+            (
+                format!("SELECT count() AS c FROM player WHERE {active_filter} GROUP ALL"),
+                format!(
+                    "SELECT firstname, handle, email, password, createdAt, isAdmin, \
+                     string::replace(string::concat(id), '`', '') AS id \
+                     FROM player WHERE {active_filter} ORDER BY handle ASC LIMIT $lim START $start"
+                ),
+            )
+        } else {
+            let search_filter = format!(
+                "(string::lowercase(email) = string::lowercase($q) \
+                 OR string::contains(string::lowercase(handle), string::lowercase($q)) \
+                 OR string::contains(string::lowercase(email), string::lowercase($q)) \
+                 OR (firstname != NONE AND string::contains(string::lowercase(firstname), string::lowercase($q)))) \
+                 AND {active_filter}"
+            );
+            (
+                format!("SELECT count() AS c FROM player WHERE {search_filter} GROUP ALL"),
+                format!(
+                    "SELECT firstname, handle, email, password, createdAt, isAdmin, \
+                     string::replace(string::concat(id), '`', '') AS id \
+                     FROM player WHERE {search_filter} ORDER BY handle ASC LIMIT $lim START $start"
+                ),
+            )
+        };
+
+        let (count_q, count_idx) =
+            scope_prefix(self.ns.as_deref(), self.db_name.as_deref(), &count_core);
+        if count_idx == 0 {
+            self.ensure_scope().await;
+        }
+        let total = match self.db.query(&count_q).bind(("q", q.clone())).await {
+            Ok(mut res) => {
+                let rows: Vec<serde_json::Value> = res.take(count_idx).unwrap_or_default();
+                count_from_rows(&rows)
+            }
+            Err(e) => {
+                log::warn!("browse_players count failed: {}", e);
+                0
+            }
+        };
+
+        let (list_q, take_idx) =
+            scope_prefix(self.ns.as_deref(), self.db_name.as_deref(), &list_core);
+        let mut res = match self
+            .db
+            .query(&list_q)
+            .bind(("q", q))
+            .bind(("lim", limit))
+            .bind(("start", start))
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                log::warn!("browse_players query failed: {}", e);
+                return (Vec::new(), total);
+            }
+        };
+        let rows: Vec<serde_json::Value> = res.take(take_idx).unwrap_or_default();
+        let players = rows.into_iter().filter_map(|v| value_to_player(&v)).collect();
+        (players, total)
     }
 
     async fn create(&self, player: Player) -> Result<Player, String> {

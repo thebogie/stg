@@ -1,7 +1,40 @@
 use crate::api::api_url;
 use crate::api::utils::{authenticated_get, authenticated_post, authenticated_put};
 use log::debug;
-use shared::{ErrorResponse, VenueDto};
+use shared::{ErrorResponse, PagedList, VenueDto};
+
+pub async fn browse_venues(
+    query: &str,
+    page: u32,
+    page_size: u32,
+) -> Result<PagedList<VenueDto>, String> {
+    let url = format!(
+        "{}?query={}&page={}&page_size={}",
+        api_url("/api/venues/browse"),
+        urlencoding::encode(query),
+        page.max(1),
+        page_size.max(1)
+    );
+    debug!("Browsing venues: {}", url);
+
+    let response = authenticated_get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("Failed to browse venues: {}", e))?;
+
+    if !response.ok() {
+        let error = response
+            .json::<ErrorResponse>()
+            .await
+            .map_err(|_| "Unknown error occurred".to_string())?;
+        return Err(error.error);
+    }
+
+    response
+        .json::<PagedList<VenueDto>>()
+        .await
+        .map_err(|e| format!("Failed to parse venues browse response: {}", e))
+}
 
 pub async fn get_all_venues() -> Result<Vec<VenueDto>, String> {
     debug!("Fetching all venues");

@@ -69,7 +69,7 @@ pub use dto::{
         VenueUtilizationDto, WeekOverWeekDto,
     },
     auth::UserSessionDto,
-    common::{AuthResponse, ErrorResponse, SearchQuery},
+    common::{AuthResponse, ErrorResponse, PagedList, SearchQuery},
     contest::{ContestDto, OutcomeDto},
     game::GameDto,
     outcome::Outcome,

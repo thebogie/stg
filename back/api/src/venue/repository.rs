@@ -17,6 +17,13 @@ fn record_id_to_string(v: &serde_json::Value) -> Option<String> {
     record_id_from_row(v, Some("venue"))
 }
 
+fn count_from_rows(rows: &[serde_json::Value]) -> u64 {
+    rows.first()
+        .and_then(|row| row.get("c").or_else(|| row.get("count")))
+        .and_then(|v| v.as_u64().or_else(|| v.as_i64().map(|n| n.max(0) as u64)))
+        .unwrap_or(0)
+}
+
 fn value_to_venue(v: &serde_json::Value) -> Option<Venue> {
     let id = record_id_to_string(v)?;
     Some(Venue {
@@ -73,6 +80,29 @@ pub trait VenueRepository: Send + Sync {
     async fn search(&self, query: &str) -> Vec<Venue>;
     async fn search_dto(&self, query: &str) -> Vec<VenueDto>;
     async fn search_dto_with_external(&self, query: &str) -> Vec<VenueDto>;
+    /// Local catalog browse. Empty `query` lists venues by name.
+    async fn browse(&self, query: &str, page: u32, page_size: u32) -> (Vec<Venue>, u64) {
+        let page = page.max(1);
+        let page_size = page_size.clamp(1, 100);
+        let mut all = if query.trim().is_empty() {
+            self.find_all().await
+        } else {
+            self.search(query).await
+        };
+        all.sort_by(|a, b| {
+            a.display_name
+                .to_lowercase()
+                .cmp(&b.display_name.to_lowercase())
+        });
+        let total = all.len() as u64;
+        let start = ((page - 1) * page_size) as usize;
+        let items = all
+            .into_iter()
+            .skip(start)
+            .take(page_size as usize)
+            .collect();
+        (items, total)
+    }
     async fn get_venue_performance(&self, venue_id: &str) -> Result<serde_json::Value, String>;
     async fn get_player_venue_stats(
         &self,
@@ -468,6 +498,60 @@ impl VenueRepository for VenueRepositoryImpl {
             .collect();
         log::info!("📊 Found {} total venues in database", venues.len());
         venues
+    }
+
+    async fn browse(&self, query: &str, page: u32, page_size: u32) -> (Vec<Venue>, u64) {
+        self.ensure_scope().await;
+        let page = page.max(1);
+        let page_size = page_size.clamp(1, 100);
+        let start = ((page - 1) * page_size) as i64;
+        let limit = page_size as i64;
+        let q = query.trim().to_string();
+
+        let (count_sql, list_sql) = if q.is_empty() {
+            (
+                "SELECT count() AS c FROM venue GROUP ALL".to_string(),
+                format!("{VENUE_SELECT} ORDER BY displayName ASC LIMIT $limit START $start"),
+            )
+        } else {
+            let filter = "string::contains(string::lowercase(displayName), string::lowercase($q)) \
+                 OR string::contains(string::lowercase(formattedAddress), string::lowercase($q))";
+            (
+                format!("SELECT count() AS c FROM venue WHERE {filter} GROUP ALL"),
+                format!(
+                    "{VENUE_SELECT} WHERE {filter} ORDER BY displayName ASC LIMIT $limit START $start"
+                ),
+            )
+        };
+
+        let total = match self.db.query(&count_sql).bind(("q", q.clone())).await {
+            Ok(mut res) => {
+                let rows: Vec<serde_json::Value> = res.take(0).unwrap_or_default();
+                count_from_rows(&rows)
+            }
+            Err(e) => {
+                log::error!("Failed to count venues for browse: {}", e);
+                0
+            }
+        };
+
+        let mut res = match self
+            .db
+            .query(&list_sql)
+            .bind(("q", q))
+            .bind(("limit", limit))
+            .bind(("start", start))
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                log::error!("Failed to browse venues: {}", e);
+                return (Vec::new(), total);
+            }
+        };
+        let rows: Vec<serde_json::Value> = res.take(0).unwrap_or_default();
+        let venues: Vec<Venue> = rows.into_iter().filter_map(|v| value_to_venue(&v)).collect();
+        (venues, total)
     }
 
     async fn search(&self, query: &str) -> Vec<Venue> {

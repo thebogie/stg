@@ -322,6 +322,7 @@ async fn main() -> std::io::Result<()> {
                     .service(backend::player::controller::logout_handler_prod)
                     .service(backend::player::controller::search_players_handler)
                     .service(backend::player::controller::search_players_db_handler)
+                    .service(backend::player::controller::browse_players_handler)
                     .service(
                         web::scope("/me")
                             .wrap(backend::auth::AuthMiddleware {
@@ -340,6 +341,7 @@ async fn main() -> std::io::Result<()> {
                     .service(backend::player::controller::logout_handler_prod)
                     .service(backend::player::controller::search_players_handler)
                     .service(backend::player::controller::search_players_db_handler)
+                    .service(backend::player::controller::browse_players_handler)
                     .service(
                         web::scope("/me")
                             .wrap(backend::auth::AuthMiddleware {
@@ -358,6 +360,7 @@ async fn main() -> std::io::Result<()> {
                     })
                     .app_data(actix_web::web::JsonConfig::default().limit(64 * 1024))
                     .service(backend::venue::controller::get_all_venues_handler)
+                    .service(backend::venue::controller::browse_venues_handler)
                     .service(backend::venue::controller::search_venues_handler)
                     .service(backend::venue::controller::search_venues_db_handler)
                     .service(backend::venue::controller::search_venues_create_handler)
@@ -373,6 +376,7 @@ async fn main() -> std::io::Result<()> {
                     })
                     .app_data(actix_web::web::JsonConfig::default().limit(64 * 1024))
                     .service(backend::venue::controller::get_all_venues_handler)
+                    .service(backend::venue::controller::browse_venues_handler)
                     .service(backend::venue::controller::search_venues_handler)
                     .service(backend::venue::controller::search_venues_db_handler)
                     .service(backend::venue::controller::search_venues_create_handler)
@@ -388,6 +392,7 @@ async fn main() -> std::io::Result<()> {
                     })
                     .app_data(actix_web::web::JsonConfig::default().limit(64 * 1024))
                     .service(backend::game::controller::get_all_games_handler)
+                    .service(backend::game::controller::browse_games_handler)
                     .service(backend::game::controller::search_games_handler)
                     .service(backend::game::controller::search_games_db_handler)
                     .service(backend::game::controller::get_game_handler)
@@ -402,6 +407,7 @@ async fn main() -> std::io::Result<()> {
                     })
                     .app_data(actix_web::web::JsonConfig::default().limit(64 * 1024))
                     .service(backend::game::controller::get_all_games_handler)
+                    .service(backend::game::controller::browse_games_handler)
                     .service(backend::game::controller::search_games_handler)
                     .service(backend::game::controller::search_games_db_handler)
                     .service(backend::game::controller::get_game_handler)

@@ -16,6 +16,7 @@ pub mod contest {
     pub mod venue_picker;
 }
 pub mod chart_renderer;
+pub mod catalog;
 pub mod common;
 pub mod common_modal;
 pub mod common_toast;

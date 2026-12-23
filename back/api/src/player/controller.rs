@@ -7,6 +7,7 @@ use crate::player::session::SessionStore;
 use crate::player::usecase::{PlayerUseCase, PlayerUseCaseImpl};
 use crate::observability::events::log_auth_event;
 use log::{error, info, warn};
+use shared::dto::common::PagedList;
 use shared::dto::player::{
     CreatePlayerRequest, LoginResponse, PlayerDto, UpdateEmailRequest, UpdateHandleRequest,
     UpdatePasswordRequest, UpdateResponse,
@@ -341,6 +342,44 @@ pub async fn search_players_handler(
     repo: web::Data<PlayerRepositoryImpl>,
 ) -> Result<HttpResponse, ApiError> {
     search_players_handler_impl::<PlayerRepositoryImpl>(query, repo).await
+}
+
+pub async fn browse_players_handler_impl<R>(
+    query: web::Query<std::collections::HashMap<String, String>>,
+    repo: web::Data<R>,
+) -> Result<HttpResponse, ApiError>
+where
+    R: PlayerRepository + Clone + 'static,
+{
+    let search_query = query.get("query").cloned().unwrap_or_default();
+    let page = query
+        .get("page")
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(1)
+        .max(1);
+    let page_size = query
+        .get("page_size")
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(20)
+        .clamp(1, 100);
+    let (players, total) = repo
+        .browse_players(search_query.trim(), page, page_size)
+        .await;
+    let items: Vec<PlayerDto> = players.iter().map(player_dto_with_admin_override).collect();
+    Ok(HttpResponse::Ok().json(PagedList {
+        items,
+        total,
+        page,
+        page_size,
+    }))
+}
+
+#[get("/browse")]
+pub async fn browse_players_handler(
+    query: web::Query<std::collections::HashMap<String, String>>,
+    repo: web::Data<PlayerRepositoryImpl>,
+) -> Result<HttpResponse, ApiError> {
+    browse_players_handler_impl::<PlayerRepositoryImpl>(query, repo).await
 }
 
 // DB-only alias for clarity

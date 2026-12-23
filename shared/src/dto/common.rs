@@ -16,6 +16,15 @@ pub struct ErrorResponse {
     pub error: String,
 }
 
+/// Paginated catalog page used by Games, Venues, and Players browse.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PagedList<T> {
+    pub items: Vec<T>,
+    pub total: u64,
+    pub page: u32,
+    pub page_size: u32,
+}
+
 /// Common authentication response
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthResponse {

@@ -75,6 +75,7 @@ export default defineConfig({
               '**/crud.spec.ts',
               '**/contest_image.spec.ts',
               '**/club_nav.spec.ts',
+              '**/catalog_browse.spec.ts',
               ...(process.env.E2E_ADMIN_EMAIL ? ['**/admin_users.spec.ts'] : []),
             ],
             use: { ...devices['Desktop Chrome'] },
@@ -98,6 +99,7 @@ export default defineConfig({
                     '**/crud.spec.ts',
                     '**/contest_image.spec.ts',
                     '**/club_nav.spec.ts',
+                    '**/catalog_browse.spec.ts',
                   ],
                   timeout: 90_000,
                   use: {

@@ -1,7 +1,47 @@
 use crate::api::api_url;
 use crate::api::utils::{authenticated_delete, authenticated_get, authenticated_put};
 use log::debug;
-use shared::{ErrorResponse, GameDto};
+use shared::{ErrorResponse, GameDto, PagedList};
+
+const CATALOG_PAGE_SIZE: u32 = 20;
+
+pub async fn browse_games(
+    query: &str,
+    page: u32,
+    page_size: u32,
+) -> Result<PagedList<GameDto>, String> {
+    let page_size = if page_size == 0 {
+        CATALOG_PAGE_SIZE
+    } else {
+        page_size
+    };
+    let url = format!(
+        "{}?query={}&page={}&page_size={}",
+        api_url("/api/games/browse"),
+        urlencoding::encode(query),
+        page.max(1),
+        page_size
+    );
+    debug!("Browsing games: {}", url);
+
+    let response = authenticated_get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("Failed to browse games: {}", e))?;
+
+    if !response.ok() {
+        let error = response
+            .json::<ErrorResponse>()
+            .await
+            .map_err(|_| "Unknown error occurred".to_string())?;
+        return Err(error.error);
+    }
+
+    response
+        .json::<PagedList<GameDto>>()
+        .await
+        .map_err(|e| format!("Failed to parse games browse response: {}", e))
+}
 
 pub async fn search_games(query: &str) -> Result<Vec<GameDto>, String> {
     debug!("Searching games with query: {}", query);

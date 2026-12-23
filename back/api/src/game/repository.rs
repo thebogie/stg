@@ -8,6 +8,13 @@ use shared::models::game::Game;
 use std::collections::HashSet;
 use std::sync::Arc;
 
+fn count_from_rows(rows: &[serde_json::Value]) -> u64 {
+    rows.first()
+        .and_then(|row| row.get("c").or_else(|| row.get("count")))
+        .and_then(|v| v.as_u64().or_else(|| v.as_i64().map(|n| n.max(0) as u64)))
+        .unwrap_or(0)
+}
+
 fn value_to_game(v: &serde_json::Value) -> Option<Game> {
     let id = record_id_from_row(v, None)?;
     Some(Game {
@@ -54,6 +61,25 @@ pub trait GameRepository: Send + Sync {
     async fn search_dto(&self, query: &str) -> Vec<GameDto>;
     async fn search_db_only(&self, query: &str) -> Vec<Game>;
     async fn search_db_only_dto(&self, query: &str) -> Vec<GameDto>;
+    /// Local catalog browse. Empty `query` lists games by name.
+    async fn browse(&self, query: &str, page: u32, page_size: u32) -> (Vec<Game>, u64) {
+        let page = page.max(1);
+        let page_size = page_size.clamp(1, 100);
+        let mut all = if query.trim().is_empty() {
+            self.find_all().await
+        } else {
+            self.search_db_only(query).await
+        };
+        all.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        let total = all.len() as u64;
+        let start = ((page - 1) * page_size) as usize;
+        let items = all
+            .into_iter()
+            .skip(start)
+            .take(page_size as usize)
+            .collect();
+        (items, total)
+    }
     async fn get_game_recommendations(
         &self,
         player_id: &str,
@@ -328,6 +354,62 @@ impl GameRepository for GameRepositoryImpl {
                 .await;
         }
         games
+    }
+
+    async fn browse(&self, query: &str, page: u32, page_size: u32) -> (Vec<Game>, u64) {
+        let page = page.max(1);
+        let page_size = page_size.clamp(1, 100);
+        let start = ((page - 1) * page_size) as i64;
+        let limit = page_size as i64;
+        let q = query.trim().to_string();
+
+        self.ensure_scope().await;
+
+        let (count_sql, list_sql) = if q.is_empty() {
+            (
+                "SELECT count() AS c FROM game GROUP ALL".to_string(),
+                "SELECT * FROM game ORDER BY name ASC LIMIT $limit START $start".to_string(),
+            )
+        } else {
+            let filter = "string::contains(string::lowercase(name), string::lowercase($q)) \
+                 OR (description != NONE AND string::contains(string::lowercase(description), string::lowercase($q))) \
+                 OR (year_published != NONE AND string::contains(string::concat('', year_published), $q))";
+            (
+                format!("SELECT count() AS c FROM game WHERE {filter} GROUP ALL"),
+                format!(
+                    "SELECT * FROM game WHERE {filter} ORDER BY name ASC LIMIT $limit START $start"
+                ),
+            )
+        };
+
+        let total = match self.db.query(&count_sql).bind(("q", q.clone())).await {
+            Ok(mut res) => {
+                let rows: Vec<serde_json::Value> = res.take(0).unwrap_or_default();
+                count_from_rows(&rows)
+            }
+            Err(e) => {
+                log::error!("Failed to count games for browse: {}", e);
+                0
+            }
+        };
+
+        let mut res = match self
+            .db
+            .query(&list_sql)
+            .bind(("q", q))
+            .bind(("limit", limit))
+            .bind(("start", start))
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                log::error!("Failed to browse games: {}", e);
+                return (Vec::new(), total);
+            }
+        };
+        let rows: Vec<serde_json::Value> = res.take(0).unwrap_or_default();
+        let games: Vec<Game> = rows.into_iter().filter_map(|v| value_to_game(&v)).collect();
+        (games, total)
     }
 
     async fn search(&self, query: &str) -> Vec<Game> {
