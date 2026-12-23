@@ -397,8 +397,17 @@ async fn main() -> std::io::Result<()> {
                     .service(backend::game::controller::browse_games_handler)
                     .service(backend::game::controller::search_games_handler)
                     .service(backend::game::controller::search_games_db_handler)
+                    .service(backend::game::controller::get_similar_games_handler)
                     .service(backend::game::controller::get_game_handler)
                     .service(backend::game::controller::create_game_handler)
+                    .service(
+                        web::scope("")
+                            .wrap(backend::auth::AdminAuthMiddleware {
+                                redis: std::sync::Arc::new(redis_data.get_ref().clone()),
+                                player_repo: player_repo_arc.clone(),
+                            })
+                            .service(backend::game::controller::merge_games_handler),
+                    )
                     .service(backend::game::controller::update_game_handler)
                     .service(backend::game::controller::delete_game_handler),
             )
@@ -412,8 +421,17 @@ async fn main() -> std::io::Result<()> {
                     .service(backend::game::controller::browse_games_handler)
                     .service(backend::game::controller::search_games_handler)
                     .service(backend::game::controller::search_games_db_handler)
+                    .service(backend::game::controller::get_similar_games_handler)
                     .service(backend::game::controller::get_game_handler)
                     .service(backend::game::controller::create_game_handler)
+                    .service(
+                        web::scope("")
+                            .wrap(backend::auth::AdminAuthMiddleware {
+                                redis: std::sync::Arc::new(redis_data.get_ref().clone()),
+                                player_repo: player_repo_arc.clone(),
+                            })
+                            .service(backend::game::controller::merge_games_handler),
+                    )
                     .service(backend::game::controller::update_game_handler)
                     .service(backend::game::controller::delete_game_handler),
             )

@@ -239,6 +239,12 @@ impl RatingsUsecase {
         }
     }
 
+    /// After two catalog games are merged, drop ratings for the removed game and rebuild the survivor.
+    pub async fn rebuild_after_game_merge(&self, source_id: &str, target_id: &str) -> Result<()> {
+        self.repo.clear_game_ratings(source_id).await?;
+        self.rebuild_game(target_id).await
+    }
+
     pub async fn rebuild_game(&self, scope_id: &str) -> Result<()> {
         self.repo.clear_game_ratings(scope_id).await?;
         let contests = self.repo.get_approved_contests_sorted().await?;

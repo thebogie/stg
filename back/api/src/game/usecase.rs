@@ -23,6 +23,8 @@ pub trait GameUseCase: Send + Sync {
     async fn create_game(&self, game_dto: GameDto) -> Result<Game, String>;
     async fn update_game(&self, id: &str, game_dto: GameDto) -> Result<Game, String>;
     async fn delete_game(&self, id: &str) -> Result<(), String>;
+    async fn find_duplicate_games(&self, game_id: &str) -> Result<Vec<Game>, String>;
+    async fn merge_games(&self, source_id: &str, target_id: &str) -> Result<Game, String>;
 }
 
 pub struct GameUseCaseImpl<R: GameRepository> {
@@ -89,6 +91,21 @@ impl<R: GameRepository> GameUseCase for GameUseCaseImpl<R> {
             .ok_or_else(|| "Game not found".to_string())?;
 
         self.repo.delete(id).await
+    }
+
+    async fn find_duplicate_games(&self, game_id: &str) -> Result<Vec<Game>, String> {
+        self.repo
+            .find_by_id(game_id)
+            .await
+            .ok_or_else(|| "Game not found".to_string())?;
+        self.repo.find_duplicates(game_id).await
+    }
+
+    async fn merge_games(&self, source_id: &str, target_id: &str) -> Result<Game, String> {
+        if source_id.trim().is_empty() || target_id.trim().is_empty() {
+            return Err("source_game_id and target_game_id are required".to_string());
+        }
+        self.repo.merge_into(source_id, target_id).await
     }
 
     async fn get_game_recommendations(

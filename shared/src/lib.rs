@@ -71,7 +71,7 @@ pub use dto::{
     auth::UserSessionDto,
     common::{AuthResponse, ErrorResponse, PagedList, SearchQuery},
     contest::{ContestDto, OutcomeDto},
-    game::GameDto,
+    game::{GameDto, MergeGamesRequest},
     outcome::Outcome,
     player::{CreatePlayerRequest, LoginResponse, PlayerDto, PlayerProfileDto, StoredPlayer},
     ratings::{

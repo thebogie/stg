@@ -31,8 +31,10 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
     // Admin state
     let similar_games = use_state(|| None::<Vec<GameDto>>);
     let similar_loading = use_state(|| false);
+    let similar_error = use_state(|| None::<String>);
     let show_merge = use_state(|| false);
     let merge_target = use_state(|| None::<String>);
+    let merge_error = use_state(|| None::<String>);
     let merging = use_state(|| false);
 
     // Navigation callbacks
@@ -125,32 +127,48 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
 
     // Admin callbacks
 
+    let find_duplicates = {
+        let similar_games = similar_games.clone();
+        let similar_loading = similar_loading.clone();
+        let similar_error = similar_error.clone();
+        let merge_target = merge_target.clone();
+        let game_id = props.game_id.clone();
+        Callback::from(move |_| {
+            similar_loading.set(true);
+            similar_error.set(None);
+            merge_target.set(None);
+            let similar_games = similar_games.clone();
+            let similar_loading = similar_loading.clone();
+            let similar_error = similar_error.clone();
+            let game_id = game_id.clone();
+
+            spawn_local(async move {
+                match find_similar_games(&game_id).await {
+                    Ok(games) => {
+                        similar_games.set(Some(games));
+                        similar_error.set(None);
+                    }
+                    Err(e) => {
+                        log::error!("Failed to find similar games: {}", e);
+                        similar_games.set(None);
+                        similar_error.set(Some(e));
+                    }
+                }
+                similar_loading.set(false);
+            });
+        })
+    };
+
     let on_toggle_merge = {
         let show_merge = show_merge.clone();
         let similar_games = similar_games.clone();
-        let similar_loading = similar_loading.clone();
-        let game_id = props.game_id.clone();
+        let find_duplicates = find_duplicates.clone();
         Callback::from(move |_| {
             let show = !*show_merge;
             show_merge.set(show);
 
             if show && similar_games.is_none() {
-                similar_loading.set(true);
-                let similar_games = similar_games.clone();
-                let similar_loading = similar_loading.clone();
-                let game_id = game_id.clone();
-
-                spawn_local(async move {
-                    match find_similar_games(&game_id).await {
-                        Ok(games) => {
-                            similar_games.set(Some(games));
-                        }
-                        Err(e) => {
-                            log::error!("Failed to find similar games: {}", e);
-                        }
-                    }
-                    similar_loading.set(false);
-                });
+                find_duplicates.emit(());
             }
         })
     };
@@ -166,13 +184,16 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
         let game_id = props.game_id.clone();
         let merge_target = merge_target.clone();
         let merging = merging.clone();
+        let merge_error = merge_error.clone();
         let navigator = navigator.clone();
         Callback::from(move |_: yew::MouseEvent| {
             if let Some(target_id) = &*merge_target {
                 merging.set(true);
+                merge_error.set(None);
                 let game_id = game_id.clone();
                 let target_id = target_id.clone();
                 let merging = merging.clone();
+                let merge_error = merge_error.clone();
                 let navigator = navigator.clone();
 
                 spawn_local(async move {
@@ -183,6 +204,7 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
                         }
                         Err(e) => {
                             log::error!("Failed to merge games: {}", e);
+                            merge_error.set(Some(e));
                         }
                     }
                     merging.set(false);
@@ -194,9 +216,11 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
     let on_cancel_merge = {
         let show_merge = show_merge.clone();
         let merge_target = merge_target.clone();
+        let merge_error = merge_error.clone();
         Callback::from(move |_| {
             show_merge.set(false);
             merge_target.set(None);
+            merge_error.set(None);
         })
     };
 
@@ -640,12 +664,21 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
                             <div class="bg-white shadow rounded-lg p-6">
                                 <div class="flex items-center justify-between mb-4">
                                     <h2 class="text-lg font-medium text-gray-900">{"🔄 Merge Duplicate Games"}</h2>
-                                    <button
-                                        onclick={&on_cancel_merge}
-                                        class="text-sm text-gray-500 hover:text-gray-700"
-                                    >
-                                        {"Cancel"}
-                                    </button>
+                                    <div class="flex items-center space-x-3">
+                                        <button
+                                            onclick={find_duplicates.reform(|_| ())}
+                                            disabled={*similar_loading}
+                                            class="inline-flex items-center px-3 py-1.5 border border-gray-300 text-sm font-medium rounded-md shadow-sm text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50"
+                                        >
+                                            {"Find Duplicates"}
+                                        </button>
+                                        <button
+                                            onclick={&on_cancel_merge}
+                                            class="text-sm text-gray-500 hover:text-gray-700"
+                                        >
+                                            {"Cancel"}
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <div class="bg-yellow-50 border border-yellow-200 rounded-md p-4 mb-6">
@@ -664,10 +697,27 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
                                     </div>
                                 </div>
 
+                                if let Some(merge_error_msg) = &*merge_error {
+                                    <div class="bg-red-50 border border-red-200 rounded-md p-4 mb-6">
+                                        <p class="text-sm text-red-700">{merge_error_msg}</p>
+                                    </div>
+                                }
+
                                 if *similar_loading {
                                     <div class="text-center py-8">
                                         <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
                                         <p class="mt-2 text-gray-600">{"Finding similar games..."}</p>
+                                    </div>
+                                } else if let Some(similar_error_msg) = &*similar_error {
+                                    <div class="text-center py-8">
+                                        <h3 class="text-lg font-medium text-gray-900 mb-2">{"Could not find duplicates"}</h3>
+                                        <p class="text-gray-500 mb-4">{similar_error_msg}</p>
+                                        <button
+                                            onclick={find_duplicates.reform(|_| ())}
+                                            class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+                                        >
+                                            {"Find Duplicates"}
+                                        </button>
                                     </div>
                                 } else if let Some(similar_games_list) = &*similar_games {
                                     if similar_games_list.is_empty() {
@@ -753,7 +803,13 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
                                             </svg>
                                         </div>
                                         <h3 class="text-lg font-medium text-gray-900 mb-2">{"Ready to Find Duplicates"}</h3>
-                                        <p class="text-gray-500">{"Click the button above to search for similar games."}</p>
+                                        <p class="text-gray-500 mb-4">{"Search the catalog for other games with the same name or BGG ID."}</p>
+                                        <button
+                                            onclick={find_duplicates.reform(|_| ())}
+                                            class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+                                        >
+                                            {"Find Duplicates"}
+                                        </button>
                                     </div>
                                 }
                             </div>

@@ -1,7 +1,9 @@
 use crate::bgg_catalog::repository::search_bgg_catalog;
 use crate::cache::{CacheKeys, CacheTTL, RedisCache};
 use crate::db::Db;
-use crate::surreal_helpers::{record_id_from_row, record_id_to_key, select_one_by_record_id_scoped};
+use crate::surreal_helpers::{
+    record_id_from_field, record_id_from_row, record_id_to_key, select_one_by_record_id_scoped,
+};
 use crate::third_party::BGGService;
 use shared::dto::game::GameDto;
 use shared::models::game::Game;
@@ -94,6 +96,10 @@ pub trait GameRepository: Send + Sync {
     async fn create(&self, game: Game) -> Result<Game, String>;
     async fn update(&self, game: Game) -> Result<Game, String>;
     async fn delete(&self, id: &str) -> Result<(), String>;
+    /// Other catalog games with the same BGG id or the same name.
+    async fn find_duplicates(&self, game_id: &str) -> Result<Vec<Game>, String>;
+    /// Move contest links from `source_id` onto `target_id`, then delete the source game.
+    async fn merge_into(&self, source_id: &str, target_id: &str) -> Result<Game, String>;
 }
 
 impl GameRepositoryImpl {
@@ -299,6 +305,97 @@ impl GameRepositoryImpl {
             .await;
         res.map(|_| ())
             .map_err(|e| format!("Failed to delete game: {}", e))
+    }
+
+    async fn load_played_with_for_game(
+        &self,
+        game_key: &str,
+    ) -> Result<Vec<(String, String)>, String> {
+        self.ensure_scope().await;
+        let sql = if uuid::Uuid::parse_str(game_key).is_ok() {
+            "SELECT id, `in` FROM played_with WHERE `out` = type::record('game', type::uuid($key)) OR `out` = type::record('game', $key)"
+        } else {
+            "SELECT id, `in` FROM played_with WHERE `out` = type::record('game', $key)"
+        };
+        let mut res = self
+            .db
+            .query(sql)
+            .bind(("key", game_key.to_string()))
+            .await
+            .map_err(|e| format!("Failed to load contest links for game: {}", e))?;
+        let rows: Vec<serde_json::Value> = res.take(0).unwrap_or_default();
+        let mut edges = Vec::new();
+        for row in rows {
+            let edge_id = record_id_from_row(&row, None)
+                .ok_or_else(|| "Contest link is missing an id".to_string())?;
+            let contest_id = record_id_from_field(&row, "in")
+                .ok_or_else(|| "Contest link is missing a contest id".to_string())?;
+            edges.push((edge_id, contest_id));
+        }
+        Ok(edges)
+    }
+
+    async fn contest_has_game(&self, contest_key: &str, game_key: &str) -> Result<bool, String> {
+        self.ensure_scope().await;
+        let contest_match = if uuid::Uuid::parse_str(contest_key).is_ok() {
+            "(`in` = type::record('contest', type::uuid($contest_key)) OR `in` = type::record('contest', $contest_key))"
+        } else {
+            "`in` = type::record('contest', $contest_key)"
+        };
+        let game_match = if uuid::Uuid::parse_str(game_key).is_ok() {
+            "(`out` = type::record('game', type::uuid($game_key)) OR `out` = type::record('game', $game_key))"
+        } else {
+            "`out` = type::record('game', $game_key)"
+        };
+        let sql =
+            format!("SELECT id FROM played_with WHERE {contest_match} AND {game_match} LIMIT 1");
+        let mut res = self
+            .db
+            .query(sql)
+            .bind(("contest_key", contest_key.to_string()))
+            .bind(("game_key", game_key.to_string()))
+            .await
+            .map_err(|e| format!("Failed to check contest game link: {}", e))?;
+        let rows: Vec<serde_json::Value> = res.take(0).unwrap_or_default();
+        Ok(!rows.is_empty())
+    }
+
+    async fn delete_played_with_edge(&self, edge_id: &str) -> Result<(), String> {
+        let edge_key = record_id_to_key(edge_id, "played_with");
+        if edge_key.is_empty() {
+            return Err("Invalid contest link id".to_string());
+        }
+        self.ensure_scope().await;
+        self.db
+            .query("DELETE type::record('played_with', $key)")
+            .bind(("key", edge_key))
+            .await
+            .map_err(|e| format!("Failed to delete contest link: {}", e))?;
+        Ok(())
+    }
+
+    async fn repoint_played_with_edge(
+        &self,
+        edge_id: &str,
+        target_key: &str,
+    ) -> Result<(), String> {
+        let edge_key = record_id_to_key(edge_id, "played_with");
+        if edge_key.is_empty() {
+            return Err("Invalid contest link id".to_string());
+        }
+        self.ensure_scope().await;
+        let sql = if uuid::Uuid::parse_str(target_key).is_ok() {
+            "UPDATE type::record('played_with', $edge_key) SET `out` = type::record('game', type::uuid($target_key))"
+        } else {
+            "UPDATE type::record('played_with', $edge_key) SET `out` = type::record('game', $target_key)"
+        };
+        self.db
+            .query(sql)
+            .bind(("edge_key", edge_key))
+            .bind(("target_key", target_key.to_string()))
+            .await
+            .map_err(|e| format!("Failed to move contest link: {}", e))?;
+        Ok(())
     }
 }
 
@@ -782,5 +879,71 @@ impl GameRepository for GameRepositoryImpl {
             let _ = cache.invalidate_pattern("games:search:").await;
         }
         Ok(())
+    }
+
+    async fn find_duplicates(&self, game_id: &str) -> Result<Vec<Game>, String> {
+        let game = self
+            .find_by_id(game_id)
+            .await
+            .ok_or_else(|| "Game not found".to_string())?;
+        self.ensure_scope().await;
+        let mut res = self
+            .db
+            .query(
+                "SELECT * FROM game WHERE string::lowercase(name) = string::lowercase($name) OR ($bgg_id != NONE AND bgg_id = $bgg_id)",
+            )
+            .bind(("name", game.name.clone()))
+            .bind(("bgg_id", game.bgg_id))
+            .await
+            .map_err(|e| format!("Failed to find duplicate games: {}", e))?;
+        let rows: Vec<serde_json::Value> = res.take(0).unwrap_or_default();
+        let source_key = record_id_to_key(&game.id, "game");
+        Ok(rows
+            .into_iter()
+            .filter_map(|v| value_to_game(&v))
+            .filter(|candidate| record_id_to_key(&candidate.id, "game") != source_key)
+            .collect())
+    }
+
+    async fn merge_into(&self, source_id: &str, target_id: &str) -> Result<Game, String> {
+        let source = self
+            .find_by_id(source_id)
+            .await
+            .ok_or_else(|| "Source game not found".to_string())?;
+        let target = self
+            .find_by_id(target_id)
+            .await
+            .ok_or_else(|| "Target game not found".to_string())?;
+        let source_key = record_id_to_key(&source.id, "game");
+        let target_key = record_id_to_key(&target.id, "game");
+        if source_key.is_empty() || target_key.is_empty() {
+            return Err("Invalid game id".to_string());
+        }
+        if source_key == target_key {
+            return Err("Cannot merge a game into itself".to_string());
+        }
+
+        let edges = self.load_played_with_for_game(&source_key).await?;
+        for (edge_id, contest_id) in edges {
+            let contest_key = record_id_to_key(&contest_id, "contest");
+            if contest_key.is_empty() {
+                return Err("Contest link is missing a contest id".to_string());
+            }
+            if self.contest_has_game(&contest_key, &target_key).await? {
+                self.delete_played_with_edge(&edge_id).await?;
+            } else {
+                self.repoint_played_with_edge(&edge_id, &target_key).await?;
+            }
+        }
+
+        self.delete(&source.id).await?;
+        if let Some(ref cache) = self.cache {
+            let _ = cache.delete(&CacheKeys::game(&target.id)).await;
+            let _ = cache.delete(&CacheKeys::game_list()).await;
+            let _ = cache.invalidate_pattern("games:search:").await;
+        }
+        self.find_by_id(&target.id)
+            .await
+            .ok_or_else(|| "Target game not found after merge".to_string())
     }
 }

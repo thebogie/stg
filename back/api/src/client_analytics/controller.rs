@@ -508,7 +508,7 @@ pub fn configure_enhanced_routes<U>(
             .service(crate::venue::controller::get_venue_performance_handler)
             .service(crate::venue::controller::get_player_venue_stats_handler)
             .service(crate::game::controller::get_game_recommendations_handler)
-            .service(crate::game::controller::get_similar_games_handler)
+            .service(crate::game::controller::get_similar_games_analytics_handler)
             .service(crate::game::controller::get_popular_games_handler)
             .route(
                 "/communities/{player_id:.*}",

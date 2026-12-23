@@ -1,10 +1,17 @@
 use crate::game::repository::{GameRepository, GameRepositoryImpl};
 use crate::game::usecase::{GameUseCase, GameUseCaseImpl};
+use crate::ratings::usecase::RatingsUsecase;
 use crate::surreal_helpers::canonical_id_from_http_path_param;
 use actix_web::{delete, get, post, put, web, HttpResponse, Responder};
-use shared::dto::common::PagedList;
-use shared::dto::game::GameDto;
+use shared::dto::common::{ErrorResponse, PagedList};
+use shared::dto::game::{GameDto, MergeGamesRequest};
 use validator::Validate;
+
+fn json_error(status: actix_web::http::StatusCode, message: impl Into<String>) -> HttpResponse {
+    HttpResponse::build(status).json(ErrorResponse {
+        error: message.into(),
+    })
+}
 
 fn browse_params(
     query: &std::collections::HashMap<String, String>,
@@ -292,7 +299,6 @@ pub async fn get_game_recommendations_handler(
 
 pub async fn get_similar_games_handler_impl<R>(
     path: web::Path<String>,
-    query: web::Query<std::collections::HashMap<String, String>>,
     repo: web::Data<R>,
 ) -> impl Responder
 where
@@ -302,30 +308,94 @@ where
         repo: repo.get_ref().clone(),
     };
     let game_id = path.into_inner();
-    let id = if game_id.contains('/') {
-        game_id
-    } else {
-        format!("game/{}", game_id)
-    };
+    let id = canonical_id_from_http_path_param("game", &game_id);
 
-    let limit = query
-        .get("limit")
-        .and_then(|l| l.parse::<i32>().ok())
-        .unwrap_or(5);
-
-    match usecase.get_similar_games(&id, limit).await {
-        Ok(similar_games) => HttpResponse::Ok().json(similar_games),
-        Err(e) => HttpResponse::InternalServerError().body(e),
+    match usecase.find_duplicate_games(&id).await {
+        Ok(games) => {
+            let game_dtos: Vec<GameDto> = games.iter().map(GameDto::from).collect();
+            HttpResponse::Ok().json(game_dtos)
+        }
+        Err(e) => {
+            if e.contains("not found") {
+                json_error(actix_web::http::StatusCode::NOT_FOUND, e)
+            } else {
+                json_error(actix_web::http::StatusCode::INTERNAL_SERVER_ERROR, e)
+            }
+        }
     }
 }
 
-#[get("/games/similar/{game_id}")]
+/// Catalog duplicates for merge: same BGG id or same name. Path is `/api/games/similar/{id}`.
+#[get("/similar/{game_id}")]
 pub async fn get_similar_games_handler(
     path: web::Path<String>,
-    query: web::Query<std::collections::HashMap<String, String>>,
     repo: web::Data<GameRepositoryImpl>,
 ) -> impl Responder {
-    get_similar_games_handler_impl::<GameRepositoryImpl>(path, query, repo).await
+    get_similar_games_handler_impl::<GameRepositoryImpl>(path, repo).await
+}
+
+/// Same duplicate lookup, kept at the analytics-enhanced path used by older clients.
+#[get("/games/similar/{game_id}")]
+pub async fn get_similar_games_analytics_handler(
+    path: web::Path<String>,
+    repo: web::Data<GameRepositoryImpl>,
+) -> impl Responder {
+    get_similar_games_handler_impl::<GameRepositoryImpl>(path, repo).await
+}
+
+pub async fn merge_games_handler_impl<R>(
+    body: web::Json<MergeGamesRequest>,
+    repo: web::Data<R>,
+    ratings: Option<web::Data<RatingsUsecase>>,
+) -> impl Responder
+where
+    R: GameRepository + Clone + 'static,
+{
+    if let Err(e) = body.validate() {
+        return json_error(
+            actix_web::http::StatusCode::BAD_REQUEST,
+            format!("validation_failed: {}", e),
+        );
+    }
+    let usecase = GameUseCaseImpl {
+        repo: repo.get_ref().clone(),
+    };
+    let source_id = canonical_id_from_http_path_param("game", &body.source_game_id);
+    let target_id = canonical_id_from_http_path_param("game", &body.target_game_id);
+    match usecase.merge_games(&source_id, &target_id).await {
+        Ok(game) => {
+            if let Some(ratings) = ratings {
+                if let Err(e) = ratings
+                    .rebuild_after_game_merge(&source_id, &target_id)
+                    .await
+                {
+                    log::error!(
+                        "Game merge succeeded but ratings rebuild failed for {} -> {}: {}",
+                        source_id,
+                        target_id,
+                        e
+                    );
+                }
+            }
+            HttpResponse::Ok().json(GameDto::from(&game))
+        }
+        Err(e) => {
+            if e.contains("not found") {
+                json_error(actix_web::http::StatusCode::NOT_FOUND, e)
+            } else {
+                json_error(actix_web::http::StatusCode::BAD_REQUEST, e)
+            }
+        }
+    }
+}
+
+#[put("/merge")]
+pub async fn merge_games_handler(
+    body: web::Json<MergeGamesRequest>,
+    repo: web::Data<GameRepositoryImpl>,
+    ratings: Option<web::Data<RatingsUsecase>>,
+) -> impl Responder {
+    merge_games_handler_impl::<GameRepositoryImpl>(body, repo, ratings).await
 }
 
 pub async fn get_popular_games_handler_impl<R>(

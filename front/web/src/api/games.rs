@@ -5,6 +5,17 @@ use shared::{ErrorResponse, GameDto, PagedList};
 
 const CATALOG_PAGE_SIZE: u32 = 20;
 
+fn game_key(id: &str) -> &str {
+    id.strip_prefix("game/").unwrap_or(id)
+}
+
+async fn api_error_message(response: gloo_net::http::Response, fallback: &str) -> String {
+    match response.json::<ErrorResponse>().await {
+        Ok(error) if !error.error.trim().is_empty() => error.error,
+        _ => fallback.to_string(),
+    }
+}
+
 pub async fn browse_games(
     query: &str,
     page: u32,
@@ -213,17 +224,17 @@ pub async fn get_game_analytics(game_id: &str) -> Result<serde_json::Value, Stri
 pub async fn find_similar_games(game_id: &str) -> Result<Vec<GameDto>, String> {
     debug!("Finding similar games for: {}", game_id);
 
-    let response = authenticated_get(&format!("{}/similar/{}", api_url("/api/games"), game_id))
-        .send()
-        .await
-        .map_err(|e| format!("Failed to find similar games: {}", e))?;
+    let response = authenticated_get(&format!(
+        "{}/similar/{}",
+        api_url("/api/games"),
+        game_key(game_id)
+    ))
+    .send()
+    .await
+    .map_err(|e| format!("Failed to find similar games: {}", e))?;
 
     if !response.ok() {
-        let error = response
-            .json::<ErrorResponse>()
-            .await
-            .map_err(|_| "Unknown error occurred".to_string())?;
-        return Err(error.error);
+        return Err(api_error_message(response, "Failed to find duplicate games").await);
     }
 
     let games = response
@@ -249,11 +260,7 @@ pub async fn merge_games(source_game_id: &str, target_game_id: &str) -> Result<G
         .map_err(|e| format!("Failed to merge games: {}", e))?;
 
     if !response.ok() {
-        let error = response
-            .json::<ErrorResponse>()
-            .await
-            .map_err(|_| "Unknown error occurred".to_string())?;
-        return Err(error.error);
+        return Err(api_error_message(response, "Failed to merge games").await);
     }
 
     let merged_game = response

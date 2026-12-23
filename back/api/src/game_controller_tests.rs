@@ -4,13 +4,14 @@ mod game_controller_tests {
     // GameUseCase and GameUseCaseImpl are used implicitly by the handler implementations
     use crate::game::controller::{
         browse_games_handler_impl, create_game_handler_impl, delete_game_handler_impl,
-        get_all_games_handler_impl, get_game_handler_impl, update_game_handler_impl,
+        get_all_games_handler_impl, get_game_handler_impl, get_similar_games_handler_impl,
+        merge_games_handler_impl, update_game_handler_impl,
     };
     use actix_web::test;
     use actix_web::web;
     use actix_web::App;
     use shared::dto::common::PagedList;
-    use shared::dto::game::GameDto;
+    use shared::dto::game::{GameDto, MergeGamesRequest};
     use shared::models::game::{Game, GameSource};
     use std::sync::Arc;
     use tokio::sync::Mutex;
@@ -110,6 +111,42 @@ mod game_controller_tests {
             } else {
                 Err("Game not found".to_string())
             }
+        }
+
+        async fn find_duplicates(&self, game_id: &str) -> Result<Vec<Game>, String> {
+            let games = self.games.lock().await;
+            let source = games
+                .iter()
+                .find(|g| g.id == game_id)
+                .cloned()
+                .ok_or_else(|| "Game not found".to_string())?;
+            Ok(games
+                .iter()
+                .filter(|g| g.id != source.id)
+                .filter(|g| {
+                    g.name.eq_ignore_ascii_case(&source.name)
+                        || (source.bgg_id.is_some() && g.bgg_id == source.bgg_id)
+                })
+                .cloned()
+                .collect())
+        }
+
+        async fn merge_into(&self, source_id: &str, target_id: &str) -> Result<Game, String> {
+            if source_id == target_id {
+                return Err("Cannot merge a game into itself".to_string());
+            }
+            let mut games = self.games.lock().await;
+            let target = games
+                .iter()
+                .find(|g| g.id == target_id)
+                .cloned()
+                .ok_or_else(|| "Target game not found".to_string())?;
+            let source_pos = games
+                .iter()
+                .position(|g| g.id == source_id)
+                .ok_or_else(|| "Source game not found".to_string())?;
+            games.remove(source_pos);
+            Ok(target)
         }
     }
 
@@ -401,5 +438,93 @@ mod game_controller_tests {
 
         assert_eq!(id_with_slash, "game/test123");
         assert_eq!(id_without_slash, "game/test123");
+    }
+
+    #[tokio::test]
+    async fn test_similar_games_handler_returns_duplicates() {
+        let repo = MockGameRepository::new();
+        repo.add_game(Game {
+            id: "game/source".to_string(),
+            rev: "1".to_string(),
+            name: "3 Witches".to_string(),
+            description: None,
+            year_published: Some(2025),
+            bgg_id: Some(447707),
+            source: GameSource::Database,
+        })
+        .await;
+        repo.add_game(Game {
+            id: "game/target".to_string(),
+            rev: "1".to_string(),
+            name: "3 Witches".to_string(),
+            description: None,
+            year_published: Some(2025),
+            bgg_id: Some(447707),
+            source: GameSource::Database,
+        })
+        .await;
+
+        let app = test::init_service(App::new().app_data(web::Data::new(repo)).service(
+            web::scope("/games").route(
+                "/similar/{game_id}",
+                web::get().to(get_similar_games_handler_impl::<MockGameRepository>),
+            ),
+        ))
+        .await;
+
+        let req = test::TestRequest::get()
+            .uri("/games/similar/source")
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: Vec<GameDto> = test::read_body_json(resp).await;
+        assert_eq!(body.len(), 1);
+        assert_eq!(body[0].id, "game/target");
+    }
+
+    #[tokio::test]
+    async fn test_merge_games_handler() {
+        let repo = MockGameRepository::new();
+        repo.add_game(Game {
+            id: "game/source".to_string(),
+            rev: "1".to_string(),
+            name: "3 Witches".to_string(),
+            description: None,
+            year_published: Some(2025),
+            bgg_id: Some(447707),
+            source: GameSource::Database,
+        })
+        .await;
+        repo.add_game(Game {
+            id: "game/target".to_string(),
+            rev: "1".to_string(),
+            name: "3 Witches".to_string(),
+            description: None,
+            year_published: Some(2025),
+            bgg_id: Some(447707),
+            source: GameSource::Database,
+        })
+        .await;
+
+        let app = test::init_service(App::new().app_data(web::Data::new(repo.clone())).service(
+            web::scope("/games").route(
+                "/merge",
+                web::put().to(merge_games_handler_impl::<MockGameRepository>),
+            ),
+        ))
+        .await;
+
+        let req = test::TestRequest::put()
+            .uri("/games/merge")
+            .set_json(MergeGamesRequest {
+                source_game_id: "game/source".to_string(),
+                target_game_id: "game/target".to_string(),
+            })
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: GameDto = test::read_body_json(resp).await;
+        assert_eq!(body.id, "game/target");
+        assert_eq!(repo.find_all().await.len(), 1);
     }
 }

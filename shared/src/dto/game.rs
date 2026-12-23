@@ -33,6 +33,20 @@ pub struct GameDto {
     pub source: GameSource,
 }
 
+/// Admin request to merge one catalog game into another.
+#[derive(Debug, Clone, Serialize, Deserialize, Validate, PartialEq)]
+pub struct MergeGamesRequest {
+    /// Game that will be removed after its contests move.
+    #[serde(rename = "source_game_id")]
+    #[validate(length(min = 1, message = "source_game_id is required"))]
+    pub source_game_id: String,
+
+    /// Game that will keep the combined contest history.
+    #[serde(rename = "target_game_id")]
+    #[validate(length(min = 1, message = "target_game_id is required"))]
+    pub target_game_id: String,
+}
+
 impl From<&Game> for GameDto {
     fn from(game: &Game) -> Self {
         Self {
