@@ -4,7 +4,6 @@ use actix_web::{web, HttpMessage, HttpRequest, HttpResponse};
 use serde::Deserialize;
 use shared::dto::ratings::RatingScope;
 
-use super::repository::RatingsRepository;
 use super::scheduler::RatingsScheduler;
 use super::usecase::RatingsUsecase;
 
@@ -38,10 +37,11 @@ impl RatingsController {
         redis: redis::Client,
         prefix: &str,
         player_repo: std::sync::Arc<PlayerRepositoryImpl>,
+        usecase: RatingsUsecase,
     ) {
-        let repo = RatingsRepository::new(db.clone());
+        let _ = db;
         let controller = web::Data::new(RatingsController {
-            usecase: RatingsUsecase::new(repo),
+            usecase,
             scheduler: web::Data::new(scheduler),
         });
         let scope_path = if prefix.is_empty() {
@@ -57,8 +57,8 @@ impl RatingsController {
                     ctrl.recompute(req, query.into_inner()).await
                 }).wrap(crate::auth::AdminAuthMiddleware { redis: std::sync::Arc::new(redis.clone()), player_repo: player_repo.clone() }))
                 .route("/leaderboard", web::get().to(|_req: HttpRequest, query: web::Query<LeaderboardQuery>, ctrl: web::Data<RatingsController>| async move {
-                    let scope = match query.scope.as_deref() { Some("global") | None => RatingScope::Global, Some(s) if s.starts_with("game/") => RatingScope::Game(s.to_string()), _ => RatingScope::Global };
-                    let min_games = query.min_games.unwrap_or(10);
+                    let scope = parse_scope(query.scope.as_deref());
+                    let min_games = query.min_games.unwrap_or(3);
                     let limit = query.limit.unwrap_or(50);
                     match ctrl.usecase.get_leaderboard(scope, min_games, limit).await {
                         Ok(rows) => Ok::<HttpResponse, actix_web::Error>(HttpResponse::Ok().json(rows)),
@@ -66,8 +66,8 @@ impl RatingsController {
                     }
                 }))
                 .route("/leaderboard/simple", web::get().to(|_req: HttpRequest, query: web::Query<LeaderboardQuery>, ctrl: web::Data<RatingsController>| async move {
-                    let scope = match query.scope.as_deref() { Some("global") | None => RatingScope::Global, Some(s) if s.starts_with("game/") => RatingScope::Game(s.to_string()), _ => RatingScope::Global };
-                    let min_games = query.min_games.unwrap_or(10);
+                    let scope = parse_scope(query.scope.as_deref());
+                    let min_games = query.min_games.unwrap_or(3);
                     let limit = query.limit.unwrap_or(50);
                     match ctrl.usecase.get_simple_leaderboard(scope, min_games, limit).await {
                         Ok(rows) => Ok::<HttpResponse, actix_web::Error>(HttpResponse::Ok().json(rows)),
@@ -75,8 +75,8 @@ impl RatingsController {
                     }
                 }))
                 .route("/leaderboard/enhanced", web::get().to(|_req: HttpRequest, query: web::Query<LeaderboardQuery>, ctrl: web::Data<RatingsController>| async move {
-                    let scope = match query.scope.as_deref() { Some("global") | None => RatingScope::Global, Some(s) if s.starts_with("game/") => RatingScope::Game(s.to_string()), _ => RatingScope::Global };
-                    let min_games = query.min_games.unwrap_or(10);
+                    let scope = parse_scope(query.scope.as_deref());
+                    let min_games = query.min_games.unwrap_or(3);
                     let limit = query.limit.unwrap_or(50);
                     match ctrl.usecase.get_leaderboard_with_contest_data(scope, min_games, limit).await {
                         Ok(rows) => Ok::<HttpResponse, actix_web::Error>(HttpResponse::Ok().json(rows)),
@@ -141,15 +141,20 @@ impl RatingsController {
                         Err(e) => return Ok(HttpResponse::InternalServerError().json(serde_json::json!({"error": e.to_string()})))
                     };
 
-                    // Parse scope
-                    let scope = match query.scope.as_deref() {
-                        Some("global") | None => shared::dto::ratings::RatingScope::Global,
-                        Some(s) if s.starts_with("game/") => shared::dto::ratings::RatingScope::Game(s.to_string()),
-                        Some(_) => shared::dto::ratings::RatingScope::Global,
-                    };
+                    let scope = parse_scope(query.scope.as_deref());
+                    let history_player = query
+                        .player_id
+                        .as_deref()
+                        .map(|p| {
+                            if p.contains('/') {
+                                p.to_string()
+                            } else {
+                                format!("player/{}", p)
+                            }
+                        })
+                        .unwrap_or(player_id);
 
-                    // Load history
-                    match ctrl.usecase.get_player_rating_history(&player_id, scope).await {
+                    match ctrl.usecase.get_player_rating_history(&history_player, scope).await {
                         Ok(rows) => Ok::<HttpResponse, actix_web::Error>(HttpResponse::Ok().json(rows)),
                         Err(e) => Ok(HttpResponse::InternalServerError().json(serde_json::json!({"error": e.to_string()})))
                     }
@@ -200,6 +205,19 @@ impl RatingsController {
                 .route("/rebuild/status", web::get().to(|_req: HttpRequest, ctrl: web::Data<RatingsController>| async move {
                     Ok::<HttpResponse, actix_web::Error>(HttpResponse::Ok().json(ctrl.usecase.rebuild_status_with_last_completed().await))
                 }).wrap(crate::auth::AdminAuthMiddleware { redis: std::sync::Arc::new(redis.clone()), player_repo: player_repo.clone() }))
+                .route("/predict", web::get().to(|_req: HttpRequest, query: web::Query<PredictQuery>, ctrl: web::Data<RatingsController>| async move {
+                    let player_ids: Vec<String> = query
+                        .player_ids
+                        .split(',')
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .map(|s| if s.contains('/') { s } else { format!("player/{}", s) })
+                        .collect();
+                    match ctrl.usecase.predict(&query.game_id, &player_ids).await {
+                        Ok(pred) => Ok::<HttpResponse, actix_web::Error>(HttpResponse::Ok().json(pred)),
+                        Err(e) => Ok(HttpResponse::BadRequest().json(serde_json::json!({"error": e.to_string()}))),
+                    }
+                }))
         );
     }
 
@@ -234,7 +252,23 @@ struct LeaderboardQuery {
 
 #[derive(Deserialize)]
 struct HistoryQuery {
-    scope: Option<String>, // "global" or "game/<id>"
+    scope: Option<String>,
+    player_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PredictQuery {
+    game_id: String,
+    player_ids: String,
+}
+
+fn parse_scope(input: Option<&str>) -> RatingScope {
+    match input {
+        Some("global") | None => RatingScope::Global,
+        Some(s) if s.starts_with("game/") || s.starts_with("bgg/") => RatingScope::Game(s.to_string()),
+        Some(s) if !s.is_empty() => RatingScope::Game(format!("game/{}", s)),
+        Some(_) => RatingScope::Global,
+    }
 }
 
 #[derive(Deserialize)]
@@ -261,11 +295,7 @@ mod tests {
     }
 
     fn parse_scope(input: Option<&str>) -> RatingScope {
-        match input {
-            Some("global") | None => RatingScope::Global,
-            Some(s) if s.starts_with("game/") => RatingScope::Game(s.to_string()),
-            Some(_) => RatingScope::Global,
-        }
+        super::parse_scope(input)
     }
 
     #[test]
@@ -287,8 +317,11 @@ mod tests {
     }
 
     #[test]
-    fn scope_unknown_strings_fallback_to_global() {
-        assert!(matches!(parse_scope(Some("weird")), RatingScope::Global));
+    fn scope_unknown_strings_become_game_ids() {
+        match parse_scope(Some("weird")) {
+            RatingScope::Game(s) => assert_eq!(s, "game/weird"),
+            _ => panic!("expected Game scope"),
+        }
     }
 
     fn defaults(min_games: Option<i32>, limit: Option<i32>) -> (i32, i32) {

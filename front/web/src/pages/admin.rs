@@ -303,7 +303,7 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
         let show_success_toast = show_success_toast.clone();
         let show_error_toast = show_error_toast.clone();
         Callback::from(move |_: ()| {
-            if !gloo::dialogs::confirm("Recalculate Glicko2 ratings for the previous month?") {
+            if !gloo::dialogs::confirm("Rebuild OpenSkill ratings from the first approved contest?") {
                 return;
             }
             let show_success_toast = show_success_toast.clone();
@@ -1299,24 +1299,24 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
 
                         AdminTab::Ratings => html! {
                             <div class="ratings-section">
-                                <h2>{"Glicko2 Ratings Management"}</h2>
+                                <h2>{"OpenSkill Ratings Management"}</h2>
                                 <div class="ratings-content">
                                     <div class="ratings-info">
-                                        <p>{"Manage the Glicko2 rating system, including monthly recalculation scheduling and full rebuilds."}</p>
+                                        <p>{"Ratings update when a contest is approved. Use a full rebuild to recompute every base-game rating from the first approved contest."}</p>
                                     </div>
 
                                     <div class="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
                                         <div class="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-                                            <h3 class="text-lg font-semibold text-gray-900">{"Recalculate latest period"}</h3>
+                                            <h3 class="text-lg font-semibold text-gray-900">{"Rebuild ratings"}</h3>
                                             <p class="mt-1 text-sm text-gray-600">
-                                                {"Runs the Glicko‑2 monthly update for the previous month only (fast). Use this after adding contests/results."}
+                                                {"Replays every approved contest in start order. Use this after imports or if a rating looks stale."}
                                             </p>
                                             <div class="mt-4">
                                                 <button
                                                     class="w-full px-4 py-2 text-sm font-medium rounded-md bg-yellow-600 text-white hover:bg-yellow-700 transition-colors"
                                                     onclick={run_ratings_recompute_month.reform(|_| ())}
                                                 >
-                                                    {"Run monthly recalculation"}
+                                                    {"Rebuild all ratings"}
                                                 </button>
                                             </div>
                                         </div>
@@ -1324,7 +1324,7 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
                                         <div class="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
                                             <h3 class="text-lg font-semibold text-gray-900">{"Rebuild from beginning"}</h3>
                                             <p class="mt-1 text-sm text-gray-600">
-                                                {"Deletes all rating records, then replays every month from your earliest contest through the current month (slow). Use after major data fixes/migrations."}
+                                                {"Deletes all rating records, then replays every approved contest from the first contest in start order."}
                                             </p>
                                             <div class="mt-4">
                                                 <button
@@ -1379,7 +1379,7 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
                                                                 <div class="flex justify-between"><span class="text-gray-600">{"Started"}</span><span class="font-mono">{started_at}</span></div>
                                                                 <div class="flex justify-between"><span class="text-gray-600">{"Finished"}</span><span class="font-mono">{finished_at}</span></div>
                                                                 <div class="flex justify-between"><span class="text-gray-600">{"Current period"}</span><span class="font-mono">{current}</span></div>
-                                                                <div class="flex justify-between"><span class="text-gray-600">{"Progress (months processed)"}</span><span class="font-mono">{format!("{} / {}", processed, total)}</span></div>
+                                                                <div class="flex justify-between"><span class="text-gray-600">{"Progress (contests processed)"}</span><span class="font-mono">{format!("{} / {}", processed, total)}</span></div>
                                                                 <div class="mt-3 pt-3 border-t border-gray-200">
                                                                     <div class="font-medium text-gray-800">{"Last completed run (persisted)"}</div>
                                                                     <div class="mt-1 space-y-1">
@@ -1395,8 +1395,8 @@ pub fn admin_page(_props: &AdminPageProps) -> Html {
                                                                 }}
                                                                 <div class="mt-2 text-xs text-gray-600 leading-relaxed">
                                                                     {"What do these numbers mean? "}
-                                                                    {"“Total months” is the number of monthly periods from your earliest contest month to the current month (inclusive). "}
-                                                                    {"During a rebuild we recompute Glicko‑2 month-by-month. When Progress reaches Total and Status is IDLE, the rebuild is finished."}
+                                                                    {"“Total” is the number of approved contests replayed from the first contest. "}
+                                                                    {"When Progress reaches Total and Status is IDLE, the rebuild is finished."}
                                                                 </div>
                                                             </div>
                                                         </div>

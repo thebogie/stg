@@ -184,6 +184,42 @@ impl AnalyticsUseCase {
             }
         }
 
+        if matches!(request.category, LeaderboardCategory::SkillRating) {
+            let rows = self
+                .repo
+                .get_openskill_overall_leaderboard(1, limit, offset)
+                .await?;
+            let leaderboard_entries: Vec<LeaderboardEntry> = rows
+                .into_iter()
+                .enumerate()
+                .map(|(index, (player_id, handle, rating, games_played))| LeaderboardEntry {
+                    rank: offset + index as i32 + 1,
+                    player_id: player_id.clone(),
+                    player_handle: handle.clone(),
+                    player_name: if handle.is_empty() {
+                        format!("Player {}", player_id)
+                    } else {
+                        handle
+                    },
+                    value: rating,
+                    additional_data: Some(serde_json::json!({ "games_played": games_played })),
+                })
+                .collect();
+            let total_entries = leaderboard_entries.len() as i32;
+            let response = LeaderboardResponse {
+                category: request.category.clone(),
+                time_period,
+                entries: leaderboard_entries,
+                total_entries,
+                last_updated: chrono::Utc::now().into(),
+            };
+            let json_data = serde_json::to_string(&response)?;
+            self.cache
+                .set_with_ttl(cache_key, json_data, CacheTTL::leaderboard())
+                .await;
+            return Ok(response);
+        }
+
         let entries = self
             .repo
             .get_leaderboard(category_str, Some(time_period.clone()), limit, offset)
@@ -253,7 +289,7 @@ impl AnalyticsUseCase {
 
         let stats = self.repo.get_player_stats(player_id).await?;
 
-        let dto = match stats {
+        let mut dto = match stats {
             Some(stats) => PlayerStatsDto::from(&stats),
             None => {
                 log::warn!(
@@ -271,7 +307,7 @@ impl AnalyticsUseCase {
                     win_rate: 0.0,
                     average_placement: 0.0,
                     best_placement: 0,
-                    skill_rating: 1200.0,
+                    skill_rating: 1500.0,
                     rating_confidence: 0.0,
                     total_points: 0,
                     current_streak: 0,
@@ -280,6 +316,13 @@ impl AnalyticsUseCase {
                 }
             }
         };
+
+        if let Ok(Some((rating, sigma, _games_played))) =
+            self.repo.get_player_rating_latest(player_id).await
+        {
+            dto.skill_rating = rating;
+            dto.rating_confidence = (1.0 - (sigma / (25.0 / 3.0))).clamp(0.0, 1.0);
+        }
 
         // Cache the result
         let json_data = serde_json::to_string(&dto)?;
@@ -878,14 +921,11 @@ impl AnalyticsUseCase {
                 .await
             {
                 Ok(mut stats) => {
-                    if stats.total_contests == 0 {
-                        if let Ok(Some((rating, rd, games_played))) =
-                            self.repo.get_player_rating_latest(&normalized_id).await
-                        {
-                            stats.skill_rating = rating;
-                            stats.rating_confidence = (350.0 - rd).max(0.0);
-                            stats.total_contests = games_played;
-                        }
+                    if let Ok(Some((rating, sigma, _games_played))) =
+                        self.repo.get_player_rating_latest(&normalized_id).await
+                    {
+                        stats.skill_rating = rating;
+                        stats.rating_confidence = (1.0 - (sigma / (25.0 / 3.0))).clamp(0.0, 1.0);
                     }
                     if let Ok(Some(label)) =
                         self.repo.get_player_display_label(&normalized_id).await

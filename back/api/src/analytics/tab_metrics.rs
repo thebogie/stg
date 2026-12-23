@@ -965,7 +965,7 @@ impl AnalyticsRepository {
         let mut res = self
             .db()
             .query(
-                "SELECT rating FROM rating_latest WHERE scope_type = 'global'",
+                "SELECT rating FROM rating_latest WHERE scope_type = 'game'",
             )
             .await
             .map_err(|e| shared::SharedError::Database(e.to_string()))?;
@@ -1040,7 +1040,7 @@ impl AnalyticsRepository {
         let mut res = self
             .db()
             .query(
-                "SELECT period_end, rating, games_played FROM rating_history WHERE player_id = type::record('player', $key) AND scope_type = 'global' ORDER BY period_end ASC LIMIT $limit",
+                "SELECT period_end, rating, period_games FROM rating_history WHERE player_id = type::record('player', $key) AND scope_type = 'game' ORDER BY period_end ASC LIMIT $limit",
             )
             .bind(("key", key))
             .bind(("limit", limit))
@@ -1056,7 +1056,8 @@ impl AnalyticsRepository {
                 .to_string();
             let rating = row.get("rating").map(scalar_f64).unwrap_or(1500.0);
             let gp = row
-                .get("games_played")
+                .get("period_games")
+                .or_else(|| row.get("games_played"))
                 .map(scalar_i64)
                 .unwrap_or(0) as i32;
             if !period.is_empty() {

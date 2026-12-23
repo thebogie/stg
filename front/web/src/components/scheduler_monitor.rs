@@ -262,8 +262,8 @@ pub fn scheduler_monitor(props: &SchedulerMonitorProps) -> Html {
     html! {
         <div class="scheduler-monitor">
             <div class="monitor-header">
-                <h2>{"🏆 Glicko2 Ratings Scheduler Monitor"}</h2>
-                <p>{"Monitor and control the automatic monthly ratings recalculation"}</p>
+                <h2>{"🏆 OpenSkill Ratings Monitor"}</h2>
+                <p>{"Ratings update when a contest is approved. Use rebuild to recompute from the first contest."}</p>
             </div>
 
             <div class="monitor-content">
@@ -351,11 +351,11 @@ pub fn scheduler_monitor(props: &SchedulerMonitorProps) -> Html {
                                 <div class="historical-section">
                                     <h3>{"Historical Recalculation"}</h3>
                                     <div class="historical-info">
-                                        <p>{"Recalculate all Glicko2 ratings from the first database entry onwards. This will:"}</p>
+                                        <p>{"Recalculate all OpenSkill ratings from the first approved contest onwards. This will:"}</p>
                                         <ul>
                                             <li>{"Clear all existing ratings data"}</li>
-                                            <li>{"Process every month from the actual first contest to present"}</li>
-                                            <li>{"Use actual contest results and placements"}</li>
+                                            <li>{"Replay every approved contest in start order"}</li>
+                                            <li>{"Use placements, with expansions rolled up to the base game"}</li>
                                             <li>{"Populate both current and historical ratings"}</li>
                                         </ul>
                                         <div class="warning">

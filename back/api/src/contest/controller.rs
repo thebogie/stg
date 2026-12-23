@@ -1,5 +1,6 @@
 use crate::contest::repository::{ContestRepository, ContestRepositoryImpl};
 use crate::player::repository::PlayerRepository;
+use crate::ratings::usecase::RatingsUsecase;
 use crate::surreal_helpers::{canonical_id_from_http_path_param, record_id_to_key};
 use actix_web::HttpMessage;
 use actix_web::{delete, get, post, put, web, HttpRequest, HttpResponse, Responder};
@@ -186,8 +187,34 @@ pub async fn update_contest_handler(
         }));
     }
 
+    let was_approved = contest_counts_for_ratings(&existing.moderation_status);
+    let ratings = req
+        .app_data::<web::Data<RatingsUsecase>>()
+        .cloned();
+    let previous_scope = if was_approved {
+        if let Some(r) = ratings.as_ref() {
+            r.resolve_contest_scope(&contest_id).await.ok().flatten()
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
     match repo.update_contest(dto).await {
-        Ok(updated) => HttpResponse::Ok().json(updated),
+        Ok(updated) => {
+            if was_approved {
+                if let Some(r) = ratings {
+                    if let Err(e) = r
+                        .on_approved_contest_edited(&contest_id, previous_scope)
+                        .await
+                    {
+                        log::error!("Ratings rebuild after contest edit failed: {}", e);
+                    }
+                }
+            }
+            HttpResponse::Ok().json(updated)
+        }
         Err(e) => {
             log::error!("Contest update failed: {}", e);
             HttpResponse::InternalServerError().json(serde_json::json!({ "error": e }))
@@ -546,6 +573,7 @@ pub async fn approve_contest_handler(
     path: web::Path<String>,
     repo: web::Data<ContestRepositoryImpl>,
     db: web::Data<crate::db::Db>,
+    ratings: Option<web::Data<RatingsUsecase>>,
     req: HttpRequest,
 ) -> impl Responder {
     let param = path.into_inner();
@@ -581,7 +609,14 @@ pub async fn approve_contest_handler(
         )
         .await
     {
-        Ok(()) => HttpResponse::NoContent().finish(),
+        Ok(()) => {
+            if let Some(r) = ratings {
+                if let Err(e) = r.on_contest_approved(&id).await {
+                    log::error!("Ratings update after approve failed: {}", e);
+                }
+            }
+            HttpResponse::NoContent().finish()
+        }
         Err(e) => {
             log::error!("approve_contest: {}", e);
             HttpResponse::InternalServerError().json(json!({ "error": e }))
@@ -597,6 +632,7 @@ pub async fn reject_contest_handler(
     body: web::Json<RejectContestBody>,
     repo: web::Data<ContestRepositoryImpl>,
     db: web::Data<crate::db::Db>,
+    ratings: Option<web::Data<RatingsUsecase>>,
     req: HttpRequest,
 ) -> impl Responder {
     let param = path.into_inner();
@@ -633,7 +669,14 @@ pub async fn reject_contest_handler(
         )
         .await
     {
-        Ok(()) => HttpResponse::NoContent().finish(),
+        Ok(()) => {
+            if let Some(r) = ratings {
+                if let Err(e) = r.on_contest_removed_from_ratings(&id).await {
+                    log::error!("Ratings rebuild after reject failed: {}", e);
+                }
+            }
+            HttpResponse::NoContent().finish()
+        }
         Err(e) => {
             log::error!("reject_contest: {}", e);
             HttpResponse::InternalServerError().json(json!({ "error": e }))
@@ -647,6 +690,7 @@ pub async fn reject_contest_handler(
 pub async fn delete_contest_handler(
     path: web::Path<String>,
     repo: web::Data<ContestRepositoryImpl>,
+    ratings: Option<web::Data<RatingsUsecase>>,
 ) -> impl Responder {
     let param = path.into_inner();
     let id = canonical_id_from_http_path_param("contest", &param);
@@ -655,8 +699,24 @@ pub async fn delete_contest_handler(
             "error": "Invalid contest id",
         }));
     }
+    let previous_scope = if let Some(r) = ratings.as_ref() {
+        r.resolve_contest_scope(&id).await.ok().flatten()
+    } else {
+        None
+    };
     match repo.delete(&id).await {
-        Ok(()) => HttpResponse::NoContent().finish(),
+        Ok(()) => {
+            if let Some(r) = ratings {
+                if let Some(scope) = previous_scope {
+                    if let Err(e) = r.rebuild_game(&scope).await {
+                        log::error!("Ratings rebuild after contest delete failed: {}", e);
+                    }
+                } else if let Err(e) = r.on_contest_removed_from_ratings(&id).await {
+                    log::error!("Ratings rebuild after contest delete failed: {}", e);
+                }
+            }
+            HttpResponse::NoContent().finish()
+        }
         Err(e) => {
             if e.contains("not found") {
                 HttpResponse::NotFound().json(json!({ "error": e }))
@@ -665,4 +725,8 @@ pub async fn delete_contest_handler(
             }
         }
     }
+}
+
+fn contest_counts_for_ratings(status: &str) -> bool {
+    status.is_empty() || status == moderation_status::APPROVED
 }

@@ -6,7 +6,7 @@ use tokio::time::{sleep, Duration, Instant};
 
 use super::usecase::RatingsUsecase;
 
-/// Background scheduler for monthly Glicko2 ratings recalculation
+/// Background scheduler kept for admin status. OpenSkill ratings update on contest approval.
 #[derive(Clone)]
 pub struct RatingsScheduler {
     usecase: Arc<RatingsUsecase>,
@@ -67,23 +67,8 @@ impl RatingsScheduler {
         log_scheduler_event("ratings", "scheduler.loop.start", None);
 
         loop {
-            if Self::should_run_monthly_recalculation(*last_run.lock().unwrap()) {
-                log_scheduler_event("ratings", "scheduler.tick.start", None);
-
-                match Self::run_monthly_recalculation(&usecase).await {
-                    Ok(()) => {
-                        *last_run.lock().unwrap() = Some(Utc::now());
-                        log_scheduler_event("ratings", "scheduler.tick.success", None);
-                    }
-                    Err(e) => {
-                        log_scheduler_event(
-                            "ratings",
-                            "scheduler.tick.error",
-                            Some(&e.to_string()),
-                        );
-                    }
-                }
-            }
+            let _ = (&usecase, &last_run);
+            // OpenSkill ratings update when a contest is approved. Monthly Glicko is no longer the source of truth.
 
             // Sleep for 1 hour before checking again
             sleep(Duration::from_secs(3600)).await;
@@ -182,7 +167,8 @@ impl RatingsScheduler {
         );
 
         let start_time = Instant::now();
-        let result = self.usecase.recompute_month_with_history(period).await;
+        let result = self.usecase.recalculate_all_historical_ratings().await;
+        let _ = period;
 
         let duration = start_time.elapsed();
         let status = if result.is_ok() { "success" } else { "error" };

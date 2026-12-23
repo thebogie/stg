@@ -2020,7 +2020,7 @@ impl AnalyticsRepository {
         let record_id = surrealdb::types::RecordId::new("player", key.as_str());
         let mut res = self
             .db
-            .query("SELECT rating, rd, games_played FROM rating_latest WHERE player_id = $record_id AND scope_type = 'global' LIMIT 1")
+            .query("SELECT rating, sigma, mu, games_played FROM rating_latest WHERE player_id = $record_id AND scope_type = 'game' ORDER BY games_played DESC LIMIT 1")
             .bind(("record_id", record_id))
             .await
             .map_err(|e| SharedError::Database(e.to_string()))?;
@@ -2029,13 +2029,91 @@ impl AnalyticsRepository {
             Some(r) => r,
             None => return Ok(None),
         };
-        let rating = row.get("rating").and_then(|v| v.as_f64()).unwrap_or(1200.0);
-        let rd = row.get("rd").and_then(|v| v.as_f64()).unwrap_or(350.0);
+        let rating = row.get("rating").and_then(|v| v.as_f64()).unwrap_or(1500.0);
+        let rd = row.get("sigma").and_then(|v| v.as_f64()).unwrap_or(25.0 / 3.0);
         let games_played = row
             .get("games_played")
             .and_then(|v| v.as_i64())
             .unwrap_or(0) as i32;
         Ok(Some((rating, rd, games_played)))
+    }
+
+    /// Overall OpenSkill ranking: average each player's per-game percentile, then map to a 1500-like display.
+    pub async fn get_openskill_overall_leaderboard(
+        &self,
+        min_games: i32,
+        limit: i32,
+        offset: i32,
+    ) -> Result<Vec<(String, String, f64, i32)>> {
+        let mut res = self
+            .db
+            .query("SELECT player_id, scope_id, ordinal, games_played FROM rating_latest WHERE scope_type = 'game'")
+            .await
+            .map_err(|e| SharedError::Database(e.to_string()))?;
+        let rows: Vec<serde_json::Value> = res.take(0).unwrap_or_default();
+
+        let mut by_game: HashMap<String, Vec<(String, f64)>> = HashMap::new();
+        let mut games_played: HashMap<String, i32> = HashMap::new();
+        for row in rows {
+            let Some(player_id) = record_id_from_row(&row, Some("player")).map(|id| normalize_player_id(&id)) else {
+                continue;
+            };
+            let scope_id = row
+                .get("scope_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if player_id.is_empty() || scope_id.is_empty() {
+                continue;
+            }
+            let gp = row.get("games_played").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            if gp < min_games {
+                continue;
+            }
+            let ordinal = row.get("ordinal").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            by_game.entry(scope_id).or_default().push((player_id.clone(), ordinal));
+            *games_played.entry(player_id).or_insert(0) += gp;
+        }
+
+        let mut percentiles: HashMap<String, Vec<f64>> = HashMap::new();
+        for players in by_game.values_mut() {
+            players.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            let n = players.len() as f64;
+            if n <= 0.0 {
+                continue;
+            }
+            for (idx, (pid, _)) in players.iter().enumerate() {
+                let pct = if n == 1.0 {
+                    1.0
+                } else {
+                    1.0 - (idx as f64) / (n - 1.0)
+                };
+                percentiles.entry(pid.clone()).or_default().push(pct);
+            }
+        }
+
+        let mut ranked: Vec<(String, f64, i32)> = percentiles
+            .into_iter()
+            .map(|(player_id, pcts)| {
+                let avg = pcts.iter().sum::<f64>() / pcts.len() as f64;
+                let games = games_played.get(&player_id).copied().unwrap_or(0);
+                (player_id, avg, games)
+            })
+            .collect();
+        ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
+        let mut out = Vec::new();
+        for (player_id, percentile, games) in ranked.into_iter().skip(offset.max(0) as usize).take(limit.max(0) as usize) {
+            let handle = self
+                .get_player_display_label(&player_id)
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| player_id.clone());
+            let rating = 1500.0 + (percentile - 0.5) * 400.0;
+            out.push((player_id, handle, rating, games));
+        }
+        Ok(out)
     }
 
     /// Get player statistics. Prefer binding the player record id as a Thing so the server
@@ -4232,7 +4310,13 @@ impl AnalyticsRepository {
             chrono::Utc::now().with_timezone(&chrono::FixedOffset::east_opt(0).unwrap());
 
         let contest_ids: Vec<String> = by_contest.keys().cloned().collect();
-        let rid_param: Vec<String> = contest_ids.iter().map(|s| s.replace('/', ":")).collect();
+        let rid_param: Vec<surrealdb::types::RecordId> = contest_ids
+            .iter()
+            .map(|s| {
+                let key = record_id_to_key(s, "contest");
+                surrealdb::types::RecordId::new("contest", key.as_str())
+            })
+            .collect();
 
         let mut contest_names: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
@@ -4248,18 +4332,18 @@ impl AnalyticsRepository {
         if !rid_param.is_empty() {
             let mut meta_res = self
                 .db
-                .query(
-                    "SELECT string::concat(id) AS id, name, start FROM contest WHERE id INSIDE $rids",
-                )
+                .query("SELECT id, name, start FROM contest WHERE id INSIDE $rids")
                 .bind(("rids", rid_param.clone()))
                 .await
                 .map_err(|e| SharedError::Database(e.to_string()))?;
             let meta_rows: Vec<serde_json::Value> = meta_res.take(0).unwrap_or_default();
             for row in meta_rows {
-                let Some(id_raw) = row.get("id").and_then(|v| v.as_str()) else {
+                let Some(cid) = record_id_from_row(&row, Some("contest")).map(|id| {
+                    let key = record_id_to_key(&id, "contest");
+                    format!("contest/{}", key)
+                }) else {
                     continue;
                 };
-                let cid = id_raw.replace("contest:", "contest/");
                 let name = row
                     .get("name")
                     .and_then(|v| v.as_str())
@@ -4268,8 +4352,12 @@ impl AnalyticsRepository {
                 if !name.is_empty() {
                     contest_names.insert(cid.clone(), name);
                 }
-                if let Some(start_s) = row.get("start").and_then(|v| v.as_str()) {
-                    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(start_s) {
+                if let Some(start_s) = row.get("start").and_then(|v| {
+                    v.as_str()
+                        .map(|s| s.to_string())
+                        .or_else(|| v.get("0").and_then(|x| x.as_str()).map(|s| s.to_string()))
+                }) {
+                    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&start_s) {
                         contest_starts.insert(
                             cid,
                             dt.with_timezone(&chrono::FixedOffset::east_opt(0).unwrap()),
@@ -4280,17 +4368,18 @@ impl AnalyticsRepository {
 
             let mut pw_res = self
                 .db
-                .query(
-                    "SELECT string::concat(`in`) AS contest_id, string::concat(`out`) AS game_id FROM played_with WHERE `in` INSIDE $rids",
-                )
+                .query("SELECT `in` AS contest_id, `out` AS game_id FROM played_with WHERE `in` INSIDE $rids")
                 .bind(("rids", rid_param.clone()))
                 .await
                 .map_err(|e| SharedError::Database(e.to_string()))?;
             let pw_rows: Vec<serde_json::Value> = pw_res.take(0).unwrap_or_default();
-            let game_ids: Vec<String> = pw_rows
+            let game_ids: Vec<surrealdb::types::RecordId> = pw_rows
                 .iter()
-                .filter_map(|r| r.get("game_id").and_then(|v| v.as_str()))
-                .map(|s| s.replace('/', ":"))
+                .filter_map(|r| record_id_from_field(r, "game_id"))
+                .map(|s| {
+                    let key = record_id_to_key(&s, "game");
+                    surrealdb::types::RecordId::new("game", key.as_str())
+                })
                 .collect::<std::collections::HashSet<_>>()
                 .into_iter()
                 .collect();
@@ -4299,7 +4388,7 @@ impl AnalyticsRepository {
             } else {
                 let mut name_res = self
                     .db
-                    .query("SELECT string::concat(id) AS game_id, name FROM game WHERE id INSIDE $ids")
+                    .query("SELECT id, name FROM game WHERE id INSIDE $ids")
                     .bind(("ids", game_ids))
                     .await
                     .map_err(|e| SharedError::Database(e.to_string()))?;
@@ -4307,21 +4396,23 @@ impl AnalyticsRepository {
                 name_rows
                     .into_iter()
                     .filter_map(|v| {
-                        let id = v.get("game_id")?.as_str()?.replace("game:", "game/");
+                        let id = record_id_from_row(&v, Some("game")).map(|raw| {
+                            format!("game/{}", record_id_to_key(&raw, "game"))
+                        })?;
                         let name = v.get("name")?.as_str()?.to_string();
                         Some((id, name))
                     })
                     .collect()
             };
             for row in pw_rows {
-                let Some(cid_raw) = row.get("contest_id").and_then(|v| v.as_str()) else {
+                let Some(cid) = record_id_from_field(&row, "contest_id").map(|raw| {
+                    format!("contest/{}", record_id_to_key(&raw, "contest"))
+                }) else {
                     continue;
                 };
-                let cid = cid_raw.replace("contest:", "contest/");
-                let gid = row
-                    .get("game_id")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.replace("game:", "game/"));
+                let gid = record_id_from_field(&row, "game_id").map(|raw| {
+                    format!("game/{}", record_id_to_key(&raw, "game"))
+                });
                 let name = gid
                     .as_ref()
                     .and_then(|g| game_names.get(g))
@@ -4334,17 +4425,18 @@ impl AnalyticsRepository {
 
             let mut pa_res = self
                 .db
-                .query(
-                    "SELECT string::concat(`in`) AS contest_id, string::concat(`out`) AS venue_id FROM played_at WHERE `in` INSIDE $rids",
-                )
+                .query("SELECT `in` AS contest_id, `out` AS venue_id FROM played_at WHERE `in` INSIDE $rids")
                 .bind(("rids", rid_param))
                 .await
                 .map_err(|e| SharedError::Database(e.to_string()))?;
             let pa_rows: Vec<serde_json::Value> = pa_res.take(0).unwrap_or_default();
-            let venue_ids: Vec<String> = pa_rows
+            let venue_ids: Vec<surrealdb::types::RecordId> = pa_rows
                 .iter()
-                .filter_map(|r| r.get("venue_id").and_then(|v| v.as_str()))
-                .map(|s| s.replace('/', ":"))
+                .filter_map(|r| record_id_from_field(r, "venue_id"))
+                .map(|s| {
+                    let key = record_id_to_key(&s, "venue");
+                    surrealdb::types::RecordId::new("venue", key.as_str())
+                })
                 .collect::<std::collections::HashSet<_>>()
                 .into_iter()
                 .collect();
@@ -4353,9 +4445,7 @@ impl AnalyticsRepository {
             } else {
                 let mut name_res = self
                     .db
-                    .query(
-                        "SELECT string::concat(id) AS venue_id, displayName AS name FROM venue WHERE id INSIDE $ids",
-                    )
+                    .query("SELECT id, displayName AS name FROM venue WHERE id INSIDE $ids")
                     .bind(("ids", venue_ids))
                     .await
                     .map_err(|e| SharedError::Database(e.to_string()))?;
@@ -4363,21 +4453,24 @@ impl AnalyticsRepository {
                 name_rows
                     .into_iter()
                     .filter_map(|v| {
-                        let id = v.get("venue_id")?.as_str()?.replace("venue:", "venue/");
+                        let id = record_id_from_row(&v, Some("venue")).map(|raw| {
+                            format!("venue/{}", record_id_to_key(&raw, "venue"))
+                        })?;
                         let name = v.get("name")?.as_str()?.to_string();
                         Some((id, name))
                     })
                     .collect()
             };
             for row in pa_rows {
-                let Some(cid_raw) = row.get("contest_id").and_then(|v| v.as_str()) else {
+                let Some(cid) = record_id_from_field(&row, "contest_id")
+                    .or_else(|| record_id_from_row(&row, Some("contest")))
+                    .map(|raw| format!("contest/{}", record_id_to_key(&raw, "contest")))
+                else {
                     continue;
                 };
-                let cid = cid_raw.replace("contest:", "contest/");
-                let vid = row
-                    .get("venue_id")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.replace("venue:", "venue/"));
+                let vid = record_id_from_field(&row, "venue_id").map(|raw| {
+                    format!("venue/{}", record_id_to_key(&raw, "venue"))
+                });
                 let name = vid
                     .as_ref()
                     .and_then(|v| venue_names.get(v))

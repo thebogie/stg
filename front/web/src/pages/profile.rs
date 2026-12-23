@@ -784,13 +784,10 @@ pub fn profile_page(props: &ProfilePageProps) -> Html {
                             },
                             ProfileTab::Trends => {
                                 let current_rating = if let Some(ratings) = &*data.glicko_ratings {
-                                    if let Some(global_rating) = ratings.iter().find(|r: &&serde_json::Value| {
-                                        r.get("scope").and_then(|s| s.get("type")).and_then(|t| t.as_str()) == Some("Global")
-                                    }) {
-                                        global_rating.get("rating").and_then(|r: &serde_json::Value| r.as_f64())
-                                    } else {
-                                        None
-                                    }
+                                    ratings
+                                        .iter()
+                                        .max_by_key(|r| r.get("games_played").and_then(|v| v.as_i64()).unwrap_or(0))
+                                        .and_then(|r| r.get("rating").and_then(|v| v.as_f64()))
                                 } else {
                                     None
                                 };

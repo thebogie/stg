@@ -190,6 +190,7 @@ async fn main() -> std::io::Result<()> {
     // Initialize ratings scheduler
     let ratings_repo = backend::ratings::repository::RatingsRepository::new(db.clone());
     let ratings_usecase = backend::ratings::usecase::RatingsUsecase::new(ratings_repo);
+    let ratings_usecase_data = web::Data::new(ratings_usecase.clone());
     let mut ratings_scheduler =
         backend::ratings::scheduler::RatingsScheduler::new(ratings_usecase.clone());
 
@@ -197,7 +198,7 @@ async fn main() -> std::io::Result<()> {
     if let Err(e) = ratings_scheduler.start().await {
         log::error!("Failed to start ratings scheduler: {}", e);
     } else {
-        log::info!("Glicko2 ratings scheduler started successfully");
+        log::info!("OpenSkill ratings scheduler started successfully");
     }
 
     // Store scheduler in web::Data for health checks
@@ -289,6 +290,7 @@ async fn main() -> std::io::Result<()> {
             .app_data(venue_repo.clone())
             .app_data(game_repo.clone())
             .app_data(contest_repo.clone())
+            .app_data(ratings_usecase_data.clone())
             .app_data(sell_listing_repo.clone())
             .app_data(sell_prefs_repo.clone())
             .app_data(session_store.clone())
@@ -618,6 +620,7 @@ async fn main() -> std::io::Result<()> {
                     redis_client_for_ratings.clone(),
                     "/api",
                     player_repo_arc.clone(),
+                    ratings_usecase.clone(),
                 );
             })
             .configure(|cfg| {
@@ -629,6 +632,7 @@ async fn main() -> std::io::Result<()> {
                     redis_client_for_ratings.clone(),
                     "",
                     player_repo_arc.clone(),
+                    ratings_usecase.clone(),
                 );
             })
             .configure(|cfg| {

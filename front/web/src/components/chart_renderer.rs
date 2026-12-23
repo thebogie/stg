@@ -830,7 +830,7 @@ fn generate_radar_chart_html(chart_data: &ChartData) -> String {
                 };
                 let tooltip = match axis_labels[i].as_str() {
                     "Win Rate" => "Share of contests you won.",
-                    "Skill Rating" => "Normalized skill rating (Glicko2).",
+                    "Skill Rating" => "OpenSkill display rating for the relevant game or overall percentile.",
                     "Total Contests" => "Normalized total contests played.",
                     "Best Placement" => "Best finish (1st = 100%).",
                     "Longest Streak" => "Best consecutive win streak.",

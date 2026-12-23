@@ -288,7 +288,7 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
 
             wasm_bindgen_futures::spawn_local(async move {
                 match authenticated_get(
-                    "/api/ratings/leaderboard?scope=global&min_games=3&limit=10",
+                    "/api/ratings/leaderboard?scope=global&min_games=1&limit=10",
                 )
                 .send()
                 .await
@@ -299,7 +299,7 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
                                 glicko_leaderboard.set(Some(leaderboard));
                             } else {
                                 glicko_error
-                                    .set(Some("Failed to parse Glicko2 leaderboard".to_string()));
+                                    .set(Some("Failed to parse OpenSkill leaderboard".to_string()));
                             }
                         } else {
                             let status = response.status();
@@ -308,14 +308,14 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
                                 .await
                                 .unwrap_or_else(|_| "Unknown error".to_string());
                             glicko_error.set(Some(format!(
-                                "Glicko2 leaderboard request failed: {} - {}",
+                                "OpenSkill leaderboard request failed: {} - {}",
                                 status, text
                             )));
                         }
                     }
                     Err(e) => {
                         glicko_error
-                            .set(Some(format!("Failed to fetch Glicko2 leaderboard: {}", e)));
+                            .set(Some(format!("Failed to fetch OpenSkill leaderboard: {}", e)));
                     }
                 }
                 glicko_loading.set(false);
@@ -2230,7 +2230,7 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
                                     <div class="dashboard-section">
                                         <h2>{"📉 Skill Trajectory"}</h2>
                                         {section_guide(
-                                            "Your Glicko-2 rating over recent rating periods, with games played in each window (times shown in your timezone).",
+                                            "Your OpenSkill rating after recent approved contests, with games played in each window (times shown in your timezone).",
                                             "Watch whether you're improving, plateauing, or slipping. Pair rating moves with games played to see if changes are meaningful or just noise from inactivity."
                                         )}
                                         <div class="space-y-1 text-sm">
@@ -2295,10 +2295,10 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
                         }
                     // Glicko2 Ratings Leaderboard Section
                     <div class="dashboard-section">
-                        <h2>{"🏆 Glicko2 Ratings Leaderboard"}</h2>
+                        <h2>{"🏆 OpenSkill Leaderboard"}</h2>
                         {section_guide(
-                            "Top-rated players by Glicko-2 skill estimate, with rating deviation (RD) showing confidence and when each player was last active.",
-                            "Benchmark yourself against the best in the community. Lower RD means a steadier, battle-tested rating — useful when scouting serious opponents or tournament fields."
+                            "Overall ranking averages each player's per-game percentile, so scores from different games are not mixed.",
+                            "Use this as a community snapshot. For a single title, open that game's ratings. Predicted finish-ahead chances appear in head-to-head once you pick a game."
                         )}
                         <div class="glicko-leaderboard-container">
                             if *glicko_loading {
@@ -2324,7 +2324,7 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
                                                     <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{"Rank"}</th>
                                                     <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{"Player"}</th>
                                                     <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{"Rating"}</th>
-                                                    <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{"RD"}</th>
+                                                    <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{"Percentile"}</th>
                                                     <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{"Games"}</th>
                                                     <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{"Last Active"}</th>
                                                 </tr>
@@ -2341,7 +2341,7 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
                                                         .to_string();
                                                     let handle = player["handle"].as_str().unwrap_or("Unknown");
                                                     let rating = player["rating"].as_f64().unwrap_or(1500.0);
-                                                    let rd = player["rd"].as_f64().unwrap_or(350.0);
+                                                    let percentile = player["percentile"].as_f64().unwrap_or(0.0);
                                                     let games_played = player["games_played"].as_i64().unwrap_or(0);
                                                     let last_active = player["last_active"]
                                                         .as_str()
@@ -2363,7 +2363,7 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
                                                                 </Link<Route>>
                                                             </td>
                                                             <td class="px-4 py-2 whitespace-nowrap text-sm text-gray-700">{format!("{:.0}", rating)}</td>
-                                                            <td class="px-4 py-2 whitespace-nowrap text-sm text-gray-700">{format!("{:.0}", rd)}</td>
+                                                            <td class="px-4 py-2 whitespace-nowrap text-sm text-gray-700">{format!("{:.0}%", percentile * 100.0)}</td>
                                                             <td class="px-4 py-2 whitespace-nowrap text-sm text-gray-700">{games_played}</td>
                                                             <td class="px-4 py-2 whitespace-nowrap text-sm text-gray-700">{last_active}</td>
                                                         </tr>
@@ -2373,15 +2373,14 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
                                         </table>
                                     </div>
                                     <div class="glicko-leaderboard-note">
-                                        <p>{"📊 Ratings are recalculated monthly based on contest results. "}
-                                            {"Minimum 3 games required to appear on leaderboard. "}
-                                            {"Lower RD (Rating Deviation) means higher confidence in the rating."}
+                                        <p>{"Ratings update when a contest is approved. "}
+                                            {"Overall rank is the average of per-game percentiles."}
                                         </p>
                                     </div>
                                 }
                             } else {
                                 <div class="loading-container">
-                                    <p>{"Loading Glicko2 ratings..."}</p>
+                                    <p>{"Loading OpenSkill ratings..."}</p>
                                 </div>
                             }
                         </div>
@@ -2551,6 +2550,8 @@ pub fn analytics_dashboard(_props: &AnalyticsDashboardProps) -> Html {
                     loading={*h2h_modal_loading}
                     error={(*h2h_modal_error).clone()}
                     on_close={on_close_h2h_modal}
+                    my_player_id={auth.state.player.as_ref().map(|p| p.id.clone())}
+                    opponent_id={Some(h2h_modal_opponent.0.clone())}
                 />
             }
         </div>

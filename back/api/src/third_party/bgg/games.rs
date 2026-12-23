@@ -251,6 +251,26 @@ impl BGGService {
         Ok(games)
     }
 
+    /// Resolve a BGG id to its base game. Expansions carry an inbound `boardgameexpansion` link.
+    pub async fn resolve_base_bgg_id(&self, bgg_id: i32) -> Result<(i32, bool)> {
+        let thing_url = format!("{}/thing", self.api_url);
+        let id_str = bgg_id.to_string();
+        let params = [("id", id_str.as_str())];
+        let response = self
+            .build_request(reqwest::Method::GET, &thing_url)
+            .query(&params)
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            return Err(anyhow::anyhow!(
+                "BGG Thing API request failed: {}",
+                response.status()
+            ));
+        }
+        let response_text = response.text().await?;
+        parse_base_bgg_id(&response_text, bgg_id)
+    }
+
     pub async fn get_game_details(&self, bgg_id: &str) -> Result<Option<Game>> {
         log::info!("Getting BGG game details for ID: {}", bgg_id);
 
@@ -310,6 +330,29 @@ impl BGGService {
     }
 }
 
+pub fn parse_base_bgg_id(xml: &str, fallback_id: i32) -> Result<(i32, bool)> {
+    let doc = roxmltree::Document::parse(xml)
+        .map_err(|e| anyhow::anyhow!("Failed to parse BGG thing XML: {}", e))?;
+    let item = doc
+        .descendants()
+        .find(|n| n.has_tag_name("item"))
+        .ok_or_else(|| anyhow::anyhow!("BGG thing XML missing item"))?;
+    let item_type = item.attribute("type").unwrap_or("boardgame");
+    if item_type == "boardgameexpansion" {
+        for link in item.children().filter(|n| n.has_tag_name("link")) {
+            let link_type = link.attribute("type").unwrap_or("");
+            let inbound = link.attribute("inbound").unwrap_or("") == "true";
+            if link_type == "boardgameexpansion" && inbound {
+                if let Some(id) = link.attribute("id").and_then(|s| s.parse::<i32>().ok()) {
+                    return Ok((id, true));
+                }
+            }
+        }
+        return Ok((fallback_id, true));
+    }
+    Ok((fallback_id, false))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,6 +363,34 @@ mod tests {
     fn test_bgg_service_creation() {
         let service = BGGService::new_with_url("https://boardgamegeek.com/xmlapi2".to_string());
         assert_eq!(service.api_url, "https://boardgamegeek.com/xmlapi2");
+    }
+
+    #[test]
+    fn parse_expansion_inbound_base() {
+        let xml = r#"
+        <items>
+          <item type="boardgameexpansion" id="325">
+            <link type="boardgameexpansion" id="13" value="Catan" inbound="true"/>
+          </item>
+        </items>
+        "#;
+        let (base, is_exp) = parse_base_bgg_id(xml, 325).unwrap();
+        assert_eq!(base, 13);
+        assert!(is_exp);
+    }
+
+    #[test]
+    fn parse_base_game_keeps_own_id() {
+        let xml = r#"
+        <items>
+          <item type="boardgame" id="13">
+            <link type="boardgameexpansion" id="325" value="Seafarers"/>
+          </item>
+        </items>
+        "#;
+        let (base, is_exp) = parse_base_bgg_id(xml, 13).unwrap();
+        assert_eq!(base, 13);
+        assert!(!is_exp);
     }
 
     #[test]

@@ -285,7 +285,14 @@ pub fn use_profile_data(
                     } else {
                         format!("/api/ratings/player/{}", player_id)
                     };
-                    let history_url = "/api/ratings/history?scope=global";
+                    let history_url = if player_id == "me" {
+                        "/api/ratings/history?scope=global".to_string()
+                    } else {
+                        format!(
+                            "/api/ratings/history?scope=global&player_id={}",
+                            player_id
+                        )
+                    };
 
                     // Task 1: summary only — show page as soon as it returns (fast first paint)
                     {
@@ -421,7 +428,7 @@ pub fn use_profile_data(
                         }
                     };
                     let history_fut = async {
-                        let response = authenticated_get(history_url).send().await.ok()?;
+                        let response = authenticated_get(&history_url).send().await.ok()?;
                         if response.status() == 404 {
                             return Some(vec![]);
                         }

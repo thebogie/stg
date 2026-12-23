@@ -503,7 +503,7 @@ impl RatingsRepository {
         let mut q = self.db.query(
             "SELECT * FROM rating_latest WHERE scope_type = $scope_type \
              AND (($scope_id == NONE AND scope_id == NONE) OR scope_id = $scope_id) \
-             AND games_played >= $min_games ORDER BY rating DESC LIMIT $limit",
+             AND games_played >= $min_games ORDER BY ordinal DESC LIMIT $limit",
         );
         q = q
             .bind(("scope_type", scope_type))
@@ -524,10 +524,7 @@ impl RatingsRepository {
         for mut row in rows {
             if let Some(obj) = row.as_object_mut() {
                 if let Some(pid) = obj.get("player_id") {
-                    let pid_str = pid
-                        .to_string()
-                        .trim_matches('"')
-                        .replace("player:", "player/");
+                    let pid_str = canonical_player_id(&pid.to_string());
                     obj.insert("player_id".into(), serde_json::Value::String(pid_str));
                 }
                 let pid_str = obj.get("player_id").and_then(Value::as_str);
@@ -548,7 +545,10 @@ impl RatingsRepository {
                 }
                 obj.insert(
                     "last_active".into(),
-                    obj.get("last_period_end").cloned().unwrap_or(Value::Null),
+                    obj.get("last_played_at")
+                        .cloned()
+                        .or_else(|| obj.get("last_period_end").cloned())
+                        .unwrap_or(Value::Null),
                 );
             }
             out.push(row);
@@ -586,7 +586,7 @@ impl RatingsRepository {
         let mut q = self.db.query(
             "SELECT * FROM rating_latest WHERE scope_type = $scope_type \
              AND (($scope_id == NONE AND scope_id == NONE) OR scope_id = $scope_id) \
-             AND games_played >= $min_games ORDER BY rating DESC LIMIT $limit",
+             AND games_played >= $min_games ORDER BY ordinal DESC LIMIT $limit",
         );
         q = q
             .bind(("scope_type", scope_type))
@@ -1071,10 +1071,7 @@ impl RatingsRepository {
         for mut row in rows {
             if let Some(obj) = row.as_object_mut() {
                 if let Some(pid) = obj.get("player_id") {
-                    let pid_str = pid
-                        .to_string()
-                        .trim_matches('"')
-                        .replace("player:", "player/");
+                    let pid_str = canonical_player_id(&pid.to_string());
                     obj.insert("player_id".into(), serde_json::Value::String(pid_str));
                 }
                 obj.insert("player_handle".into(), Value::String("Player".to_string()));
@@ -1114,4 +1111,370 @@ impl RatingsRepository {
             }
         }))
     }
+
+    pub async fn get_contest_games(
+        &self,
+        contest_id: &str,
+    ) -> Result<Vec<super::base_game::ContestGameRef>> {
+        let key = crate::surreal_helpers::record_id_to_key(contest_id, "contest");
+        if key.is_empty() {
+            return Ok(Vec::new());
+        }
+        let record_id = surrealdb::types::RecordId::new("contest", key.as_str());
+        let mut res = self
+            .db
+            .query("SELECT `out` AS game_id FROM played_with WHERE `in` = $record_id")
+            .bind(("record_id", record_id))
+            .await
+            .map_err(|e| SharedError::Database(format!("Failed to fetch contest games: {}", e)))?;
+        #[derive(serde::Deserialize, serde::Serialize, surrealdb::types::SurrealValue)]
+        struct Row {
+            game_id: Option<surrealdb::types::RecordId>,
+        }
+        let rows: Vec<Row> = res
+            .take(0)
+            .map_err(|e| SharedError::Database(format!("Failed to take contest games: {}", e)))?;
+        let mut out = Vec::new();
+        for r in rows {
+            let game_id = crate::surreal_helpers::thing_to_record_id(&r.game_id);
+            if game_id.is_empty() {
+                continue;
+            }
+            let bgg_id = self.get_game_bgg_id(&game_id).await?;
+            out.push(super::base_game::ContestGameRef { game_id, bgg_id });
+        }
+        Ok(out)
+    }
+
+    pub async fn get_game_bgg_id(&self, game_id: &str) -> Result<Option<i32>> {
+        let key = crate::surreal_helpers::record_id_to_key(game_id, "game");
+        if key.is_empty() {
+            return Ok(None);
+        }
+        let record_id = surrealdb::types::RecordId::new("game", key.as_str());
+        let mut res = self
+            .db
+            .query("SELECT bgg_id FROM game WHERE id = $record_id LIMIT 1")
+            .bind(("record_id", record_id))
+            .await
+            .map_err(|e| SharedError::Database(format!("Failed to fetch game bgg_id: {}", e)))?;
+        let rows: Vec<Value> = res.take(0).unwrap_or_default();
+        Ok(rows
+            .into_iter()
+            .next()
+            .and_then(|r| r.get("bgg_id").and_then(|v| v.as_i64()).map(|n| n as i32)))
+    }
+
+    pub async fn get_game_name(&self, game_id: &str) -> Result<Option<String>> {
+        if game_id.starts_with("bgg/") {
+            return Ok(Some(game_id.to_string()));
+        }
+        let key = crate::surreal_helpers::record_id_to_key(game_id, "game");
+        if key.is_empty() {
+            return Ok(None);
+        }
+        let record_id = surrealdb::types::RecordId::new("game", key.as_str());
+        let mut res = self
+            .db
+            .query("SELECT name FROM game WHERE id = $record_id LIMIT 1")
+            .bind(("record_id", record_id))
+            .await
+            .map_err(|e| SharedError::Database(format!("Failed to fetch game name: {}", e)))?;
+        let rows: Vec<Value> = res.take(0).unwrap_or_default();
+        Ok(rows.into_iter().next().and_then(|r| {
+            r.get("name")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        }))
+    }
+
+    pub async fn get_approved_contests_sorted(&self) -> Result<Vec<Value>> {
+        let mut res = self
+            .db
+            .query(
+                "SELECT * FROM contest \
+                 WHERE moderation_status = 'approved' OR moderation_status = NONE \
+                 ORDER BY start ASC",
+            )
+            .await
+            .map_err(|e| {
+                SharedError::Database(format!("Failed to fetch approved contests: {}", e))
+            })?;
+        let rows: Vec<Value> = res.take(0).map_err(|e| {
+            SharedError::Database(format!("Failed to take approved contests: {}", e))
+        })?;
+        let mut out: Vec<Value> = rows
+            .into_iter()
+            .map(|mut v| {
+                let cid = crate::surreal_helpers::record_id_from_field(&v, "id");
+                if let (Some(obj), Some(cid)) = (v.as_object_mut(), cid) {
+                    obj.insert("id".into(), Value::String(cid.clone()));
+                    obj.insert("_id".into(), Value::String(cid));
+                }
+                v
+            })
+            .collect();
+        out.sort_by(|a, b| {
+            let sa = contest_start_key(a);
+            let sb = contest_start_key(b);
+            sa.cmp(&sb).then_with(|| contest_id_key(a).cmp(&contest_id_key(b)))
+        });
+        Ok(out)
+    }
+
+    pub async fn get_contest_start_and_status(
+        &self,
+        contest_id: &str,
+    ) -> Result<Option<(String, String)>> {
+        let key = crate::surreal_helpers::record_id_to_key(contest_id, "contest");
+        if key.is_empty() {
+            return Ok(None);
+        }
+        let record_id = surrealdb::types::RecordId::new("contest", key.as_str());
+        let mut res = self
+            .db
+            .query("SELECT start, moderation_status FROM contest WHERE id = $record_id LIMIT 1")
+            .bind(("record_id", record_id))
+            .await
+            .map_err(|e| SharedError::Database(format!("Failed to fetch contest: {}", e)))?;
+        let rows: Vec<Value> = res.take(0).unwrap_or_default();
+        Ok(rows.into_iter().next().map(|r| {
+            let start = datetime_field(&r, "start").unwrap_or_default();
+            let status = r
+                .get("moderation_status")
+                .and_then(|v| v.as_str())
+                .unwrap_or("approved")
+                .to_string();
+            (start, status)
+        }))
+    }
+
+    pub async fn has_later_rated_contest(
+        &self,
+        scope_id: &str,
+        contest_start: &str,
+        contest_id: &str,
+    ) -> Result<bool> {
+        let mut res = self
+            .db
+            .query(
+                "SELECT contest_id, contest_start FROM rating_history \
+                 WHERE scope_type = 'game' AND scope_id = $scope_id \
+                 AND (contest_start > type::datetime($contest_start) \
+                      OR (contest_start = type::datetime($contest_start) AND contest_id > $contest_id)) \
+                 LIMIT 1",
+            )
+            .bind(("scope_id", scope_id.to_string()))
+            .bind(("contest_start", contest_start.to_string()))
+            .bind(("contest_id", contest_id.to_string()))
+            .await
+            .map_err(|e| {
+                SharedError::Database(format!("Failed to check later rated contests: {}", e))
+            })?;
+        let rows: Vec<Value> = res.take(0).unwrap_or_default();
+        Ok(!rows.is_empty())
+    }
+
+    pub async fn contest_already_rated(&self, contest_id: &str) -> Result<bool> {
+        let mut res = self
+            .db
+            .query("SELECT id FROM rating_history WHERE contest_id = $contest_id LIMIT 1")
+            .bind(("contest_id", contest_id.to_string()))
+            .await
+            .map_err(|e| {
+                SharedError::Database(format!("Failed to check rated contest: {}", e))
+            })?;
+        let rows: Vec<Value> = res.take(0).unwrap_or_default();
+        Ok(!rows.is_empty())
+    }
+
+    pub async fn clear_game_ratings(&self, scope_id: &str) -> Result<()> {
+        self.db
+            .query("DELETE FROM rating_latest WHERE scope_type = 'game' AND scope_id = $scope_id")
+            .bind(("scope_id", scope_id.to_string()))
+            .await
+            .map_err(|e| SharedError::Database(format!("Failed to clear game latest ratings: {}", e)))?;
+        self.db
+            .query("DELETE FROM rating_history WHERE scope_type = 'game' AND scope_id = $scope_id")
+            .bind(("scope_id", scope_id.to_string()))
+            .await
+            .map_err(|e| {
+                SharedError::Database(format!("Failed to clear game rating history: {}", e))
+            })?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn upsert_latest_openskill(
+        &self,
+        player_id: &str,
+        scope_id: &str,
+        mu: f64,
+        sigma: f64,
+        ordinal: f64,
+        rating: f64,
+        games_played: i32,
+        last_played_at: &str,
+        updated_at: &str,
+    ) -> Result<()> {
+        let pid = player_key(player_id);
+        if pid.is_empty() {
+            return Err(SharedError::BadRequest("missing player_id".into()));
+        }
+        let record_id = surrealdb::types::RecordId::new("player", pid.as_str());
+        self.db
+            .query(
+                "DELETE FROM rating_latest WHERE player_id = $record_id AND scope_type = 'game' AND scope_id = $scope_id",
+            )
+            .bind(("record_id", record_id.clone()))
+            .bind(("scope_id", scope_id.to_string()))
+            .await
+            .map_err(|e| {
+                SharedError::Database(format!("Failed to delete previous latest rating: {}", e))
+            })?;
+        self.db
+            .query(
+                "INSERT INTO rating_latest { \
+                    player_id: $record_id, \
+                    scope_type: 'game', \
+                    scope_id: $scope_id, \
+                    mu: $mu, \
+                    sigma: $sigma, \
+                    ordinal: $ordinal, \
+                    rating: $rating, \
+                    games_played: $games_played, \
+                    last_played_at: type::datetime($last_played_at), \
+                    updated_at: type::datetime($updated_at) \
+                }",
+            )
+            .bind(("record_id", record_id))
+            .bind(("scope_id", scope_id.to_string()))
+            .bind(("mu", mu))
+            .bind(("sigma", sigma))
+            .bind(("ordinal", ordinal))
+            .bind(("rating", rating))
+            .bind(("games_played", games_played))
+            .bind(("last_played_at", last_played_at.to_string()))
+            .bind(("updated_at", updated_at.to_string()))
+            .await
+            .map_err(|e| SharedError::Database(format!("Failed to insert OpenSkill latest: {}", e)))?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn insert_history_openskill(
+        &self,
+        player_id: &str,
+        scope_id: &str,
+        contest_id: &str,
+        contest_start: &str,
+        mu: f64,
+        sigma: f64,
+        ordinal: f64,
+        rating: f64,
+        created_at: &str,
+    ) -> Result<()> {
+        let pid = player_key(player_id);
+        if pid.is_empty() {
+            return Err(SharedError::BadRequest("missing player_id".into()));
+        }
+        let record_id = surrealdb::types::RecordId::new("player", pid.as_str());
+        self.db
+            .query(
+                "INSERT INTO rating_history { \
+                    player_id: $record_id, \
+                    scope_type: 'game', \
+                    scope_id: $scope_id, \
+                    contest_id: $contest_id, \
+                    contest_start: type::datetime($contest_start), \
+                    period_end: type::datetime($contest_start), \
+                    mu: $mu, \
+                    sigma: $sigma, \
+                    ordinal: $ordinal, \
+                    rating: $rating, \
+                    period_games: 1, \
+                    created_at: type::datetime($created_at) \
+                }",
+            )
+            .bind(("record_id", record_id))
+            .bind(("scope_id", scope_id.to_string()))
+            .bind(("contest_id", contest_id.to_string()))
+            .bind(("contest_start", contest_start.to_string()))
+            .bind(("mu", mu))
+            .bind(("sigma", sigma))
+            .bind(("ordinal", ordinal))
+            .bind(("rating", rating))
+            .bind(("created_at", created_at.to_string()))
+            .await
+            .map_err(|e| {
+                SharedError::Database(format!("Failed to insert OpenSkill history: {}", e))
+            })?;
+        Ok(())
+    }
+
+    pub async fn get_all_game_latest_ratings(&self) -> Result<Vec<Value>> {
+        let mut res = self
+            .db
+            .query("SELECT * FROM rating_latest WHERE scope_type = 'game'")
+            .await
+            .map_err(|e| {
+                SharedError::Database(format!("Failed to fetch game ratings: {}", e))
+            })?;
+        let rows: Vec<Value> = res.take(0).unwrap_or_default();
+        Ok(rows
+            .into_iter()
+            .map(|mut v| {
+                if let Some(obj) = v.as_object_mut() {
+                    if let Some(pid) = obj.get("player_id") {
+                        let pid_str = canonical_player_id(&pid.to_string());
+                        obj.insert("player_id".into(), Value::String(pid_str));
+                    }
+                }
+                v
+            })
+            .collect())
+    }
+}
+
+fn player_key(player_id: &str) -> String {
+    player_id
+        .trim_matches('"')
+        .trim_start_matches("player/")
+        .trim_start_matches("player:")
+        .trim_matches('`')
+        .to_string()
+}
+
+fn canonical_player_id(player_id: &str) -> String {
+    let key = player_key(player_id);
+    if key.is_empty() {
+        player_id.to_string()
+    } else {
+        format!("player/{}", key)
+    }
+}
+
+pub fn datetime_field(v: &Value, field: &str) -> Option<String> {
+    let raw = v.get(field)?;
+    if let Some(s) = raw.as_str() {
+        return Some(s.to_string());
+    }
+    let s = raw.to_string();
+    if s.is_empty() || s == "null" {
+        None
+    } else {
+        Some(s.trim_matches('"').to_string())
+    }
+}
+
+fn contest_id_key(v: &Value) -> String {
+    v.get("id")
+        .or_else(|| v.get("_id"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .replace("contest:", "contest/")
+}
+
+fn contest_start_key(v: &Value) -> String {
+    datetime_field(v, "start").unwrap_or_default()
 }

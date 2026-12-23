@@ -11,6 +11,7 @@ use validator::Validate;
 
 use crate::auth::AdminAuthMiddleware;
 use crate::contest::repository::ContestRepositoryImpl;
+use crate::ratings::usecase::RatingsUsecase;
 use crate::player::error::PlayerError;
 use crate::player::repository::{PlayerRepository, PlayerRepositoryImpl};
 use crate::player::usecase::{PlayerUseCase, PlayerUseCaseImpl};
@@ -249,17 +250,28 @@ async fn update_contest_handler(
     path: web::Path<String>,
     body: web::Json<AdminUpdateContestRequest>,
     repo: web::Data<ContestRepositoryImpl>,
+    ratings: Option<web::Data<RatingsUsecase>>,
 ) -> HttpResponse {
     if let Err(e) = body.validate() {
         return HttpResponse::BadRequest().json(json!({ "error": e.to_string() }));
     }
     let contest_id = normalize_contest_id(&path.into_inner());
+    let start_changed = body.start.is_some();
     match repo
         .admin_update_contest_info(&contest_id, body.into_inner())
         .await
     {
         Ok(contest) => {
             log::info!("Admin updated contest {}", contest_id);
+            let approved = contest.moderation_status.is_empty()
+                || contest.moderation_status == "approved";
+            if start_changed && approved {
+                if let Some(r) = ratings {
+                    if let Err(e) = r.on_approved_contest_edited(&contest_id, None).await {
+                        log::error!("Ratings rebuild after admin contest edit failed: {}", e);
+                    }
+                }
+            }
             HttpResponse::Ok().json(contest)
         }
         Err(e) if e.contains("not found") => {

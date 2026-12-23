@@ -306,7 +306,7 @@ pub fn trends_tab(props: &TrendsTabProps) -> Html {
                                                             format!("{:.0}", latest_trend.skill_rating)
                                                         }}
                                                     </p>
-                                                    <p class="text-xs text-purple-600">{"Glicko2 rating"}</p>
+                                                    <p class="text-xs text-purple-600">{"OpenSkill rating"}</p>
                                                 </div>
                                             </>
                                         }

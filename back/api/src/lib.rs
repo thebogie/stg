@@ -63,7 +63,9 @@ pub mod client_analytics {
 
 pub mod ratings {
     pub mod controller;
+    pub mod base_game;
     pub mod glicko;
+    pub mod openskill;
     pub mod repository;
     pub mod scheduler;
     pub mod usecase;

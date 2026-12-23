@@ -1,20 +1,22 @@
-use chrono::{Datelike, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::Value;
 use shared::dto::ratings::{
-    PlayerRatingDto, PlayerRatingHistoryPointDto, RatingLeaderboardEntryDto, RatingScope,
+    PlayerRatingDto, PlayerRatingHistoryPointDto, RatingLeaderboardEntryDto, RatingPredictDto,
+    RatingPredictPlayerDto, RatingScope,
 };
 use shared::{Result, SharedError};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use super::glicko::{
-    pre_period_inflate_rd, update_period, Glicko2Params, OpponentSample, RatingState,
+use super::base_game::{resolve_contest_base_game, BaseGameResolution};
+use super::openskill::{
+    inflate_sigma_for_inactivity, predict_draw, predict_win, rate_ffa, Rating, SIGMA,
 };
-use super::repository::RatingsRepository;
+use super::repository::{datetime_field, RatingsRepository};
 
 #[derive(Clone)]
 pub struct RatingsUsecase {
     repo: RatingsRepository,
-    params: Glicko2Params,
     rebuild_status: Arc<Mutex<RatingsRebuildStatus>>,
 }
 
@@ -27,15 +29,20 @@ pub struct RatingsRebuildStatus {
     pub processed_periods: u32,
     pub total_periods: u32,
     pub last_error: Option<String>,
-    /// The most recent *completed* rebuild run, persisted in SurrealDB.
     pub last_completed_run: Option<super::repository::RatingsRebuildRun>,
+}
+
+#[derive(Clone)]
+struct PlayerGameState {
+    rating: Rating,
+    games_played: i32,
+    last_played_at: Option<String>,
 }
 
 impl RatingsUsecase {
     pub fn new(repo: RatingsRepository) -> Self {
         Self {
             repo,
-            params: Glicko2Params::default(),
             rebuild_status: Arc::new(Mutex::new(RatingsRebuildStatus {
                 running: false,
                 started_at: None,
@@ -61,9 +68,7 @@ impl RatingsUsecase {
         st
     }
 
-    /// Recalculate all ratings from the beginning of time (2000) to build proper historical data
     pub async fn recalculate_all_historical_ratings(&self) -> Result<()> {
-        // Prevent concurrent rebuilds
         let started_at = Utc::now().to_rfc3339();
         let mut run_id: Option<String> = None;
         {
@@ -82,167 +87,69 @@ impl RatingsUsecase {
             st.last_error = None;
         }
 
-        log::info!("Starting complete historical ratings recalculation from 2000...");
-
         let result: Result<()> = async {
-            // Create persisted rebuild run record (best-effort).
             match self.repo.create_rebuild_run(&started_at).await {
                 Ok(id) => run_id = Some(id),
                 Err(e) => log::warn!("Unable to persist rebuild run start: {}", e),
             }
 
-            // Clear existing ratings to start fresh
             self.repo.clear_all_ratings().await?;
-
-            // Get the earliest contest date from the database
-            let earliest_contest = self.repo.get_earliest_contest_date().await?;
-            log::info!("Earliest contest date found: {}", earliest_contest);
-
-            // Parse the earliest date to get year and month
-            let date_parts: Vec<&str> = earliest_contest.split('-').collect();
-            if date_parts.len() < 2 {
-                return Err(SharedError::BadRequest(
-                    "Invalid earliest contest date format".into(),
-                ));
-            }
-
-            let start_year = date_parts[0]
-                .parse::<i32>()
-                .map_err(|_| SharedError::BadRequest("Invalid year in earliest contest date".into()))?;
-            let start_month = date_parts[1].parse::<u32>().map_err(|_| {
-                SharedError::BadRequest("Invalid month in earliest contest date".into())
-            })?;
-
-            log::info!(
-                "Starting historical recalculation from {}-{:02} (actual first database entry)",
-                start_year,
-                start_month
-            );
-
-            // Process each month from the actual first entry until now
-            let now = Utc::now();
-            let mut year = start_year;
-            let mut month = start_month;
-
-            let total_periods: u32 = {
-                let months = (now.year() - start_year) * 12
-                    + (now.month() as i32 - start_month as i32)
-                    + 1;
-                months.max(0) as u32
-            };
+            let contests = self.repo.get_approved_contests_sorted().await?;
+            let total = contests.len() as u32;
             {
                 let mut st = self.rebuild_status.lock().unwrap();
-                st.total_periods = total_periods;
-            }
-            if let Some(rid) = run_id.as_deref() {
-                let _ = self
-                    .repo
-                    .update_rebuild_run_progress(rid, None, 0, total_periods, None)
-                    .await;
+                st.total_periods = total;
             }
 
-            let mut total_contests_seen: u64 = 0;
-            let total_latest_written: u64 = 0;
-            let total_history_written: u64 = 0;
-
-            while year < now.year() || (year == now.year() && month <= now.month()) {
-                let period = format!("{:04}-{:02}", year, month);
+            let mut states: HashMap<(String, String), PlayerGameState> = HashMap::new();
+            for (idx, contest) in contests.iter().enumerate() {
+                let cid = contest_id(contest);
                 {
                     let mut st = self.rebuild_status.lock().unwrap();
-                    st.current_period = Some(period.clone());
+                    st.current_period = Some(cid.clone());
+                    st.processed_periods = idx as u32;
                 }
                 if let Some(rid) = run_id.as_deref() {
-                    // Best-effort: persist current period before processing it.
-                    let st = self.rebuild_status.lock().unwrap().clone();
                     let _ = self
                         .repo
-                        .update_rebuild_run_progress(
-                            rid,
-                            st.current_period.as_deref(),
-                            st.processed_periods,
-                            st.total_periods,
-                            st.last_error.as_deref(),
-                        )
+                        .update_rebuild_run_progress(rid, Some(&cid), idx as u32, total, None)
                         .await;
                 }
-                log::info!("Ratings rebuild: processing period {}", period);
-
-                match self.recompute_month_with_history(Some(period.clone())).await {
-                    Ok(_) => log::info!("Ratings rebuild: completed {}", period),
-                    Err(e) => {
-                        log::error!("Ratings rebuild: failed {}: {}", period, e);
-                        let mut st = self.rebuild_status.lock().unwrap();
-                        st.last_error = Some(format!("{}: {}", period, e));
-                        // Continue processing other months even if one fails
-                    }
-                }
-
-                // Best-effort visibility: count totals so we can detect "nothing happened".
-                // (These are monotonic counters; recompute_month_with_history may write 0 rows for empty periods.)
-                if let Ok(cs) = self.repo.get_contests_in_period(
-                    &format!("{:04}-{:02}-01T00:00:00Z", year, month),
-                    &format!(
-                        "{:04}-{:02}-01T00:00:00Z",
-                        if month == 12 { year + 1 } else { year },
-                        if month == 12 { 1 } else { month + 1 }
-                    ),
-                ).await {
-                    total_contests_seen = total_contests_seen.saturating_add(cs.len() as u64);
-                }
-
-                {
-                    let mut st = self.rebuild_status.lock().unwrap();
-                    st.processed_periods = st.processed_periods.saturating_add(1);
-                }
-                if let Some(rid) = run_id.as_deref() {
-                    // Best-effort: persist progress after each month (simple + reliable).
-                    let st = self.rebuild_status.lock().unwrap().clone();
-                    let _ = self
-                        .repo
-                        .update_rebuild_run_progress(
-                            rid,
-                            st.current_period.as_deref(),
-                            st.processed_periods,
-                            st.total_periods,
-                            st.last_error.as_deref(),
-                        )
-                        .await;
-                }
-
-                // Move to next month
-                if month == 12 {
-                    year += 1;
-                    month = 1;
-                } else {
-                    month += 1;
+                if let Err(e) = self.apply_contest_in_memory(contest, &mut states, true).await {
+                    log::warn!("Skipping contest {} during rebuild: {}", cid, e);
                 }
             }
 
-            log::info!("Historical ratings recalculation completed!");
-
-            // If we saw contests but still wrote nothing, something is wrong in writes/typing.
-            if total_contests_seen > 0 {
-                log::info!(
-                    "Ratings rebuild summary: contests_seen={}, latest_written={}, history_written={}",
-                    total_contests_seen,
-                    total_latest_written,
-                    total_history_written
-                );
-            } else {
-                log::warn!("Ratings rebuild summary: contests_seen=0 (no contests matched any period)");
+            let now = Utc::now().to_rfc3339();
+            for ((player_id, scope_id), state) in states {
+                let inflated = inflate_state(&state, None);
+                self.repo
+                    .upsert_latest_openskill(
+                        &player_id,
+                        &scope_id,
+                        inflated.mu,
+                        inflated.sigma,
+                        inflated.ordinal(),
+                        inflated.display_rating(),
+                        state.games_played,
+                        state.last_played_at.as_deref().unwrap_or(&now),
+                        &now,
+                    )
+                    .await?;
             }
-
             Ok(())
         }
         .await;
 
-        // Finalize status
         let finished_at = Utc::now().to_rfc3339();
         {
             let mut st = self.rebuild_status.lock().unwrap();
             st.running = false;
             st.finished_at = Some(finished_at.clone());
             st.current_period = None;
+            if result.is_ok() {
+                st.processed_periods = st.total_periods;
+            }
             if let Err(ref e) = result {
                 st.last_error = Some(e.to_string());
             }
@@ -254,305 +161,311 @@ impl RatingsUsecase {
                 .finish_rebuild_run(rid, &finished_at, st.last_error.as_deref())
                 .await;
         }
-
         result
     }
 
-    /// Enhanced month recalculation that properly loads existing ratings
+    pub async fn recompute_month(&self, _period: Option<String>) -> Result<()> {
+        self.recalculate_all_historical_ratings().await
+    }
+
     pub async fn recompute_month_with_history(&self, period: Option<String>) -> Result<()> {
-        // Determine previous month if None
-        let (year, month) = if let Some(p) = period {
-            let parts: Vec<_> = p.split('-').collect();
-            if parts.len() != 2 {
-                return Err(SharedError::BadRequest(format!("Invalid period: {}", p)));
-            }
-            (
-                parts[0]
-                    .parse::<i32>()
-                    .map_err(|_| SharedError::BadRequest("invalid year".into()))?,
-                parts[1]
-                    .parse::<u32>()
-                    .map_err(|_| SharedError::BadRequest("invalid month".into()))?,
-            )
-        } else {
-            let now = Utc::now();
-            if now.month() == 1 {
-                (now.year() - 1, 12)
-            } else {
-                (now.year(), now.month() - 1)
-            }
+        self.recompute_month(period).await
+    }
+
+    pub async fn on_contest_approved(&self, contest_id: &str) -> Result<()> {
+        if self.repo.contest_already_rated(contest_id).await? {
+            return Ok(());
+        }
+        let Some((start, status)) = self.repo.get_contest_start_and_status(contest_id).await? else {
+            return Ok(());
         };
-        let start = format!("{:04}-{:02}-01T00:00:00Z", year, month);
-        let next_month = if month == 12 {
-            (year + 1, 1)
-        } else {
-            (year, month + 1)
-        };
-        let end = format!("{:04}-{:02}-01T00:00:00Z", next_month.0, next_month.1);
-
-        // Fetch contests in the month
-        let contests = self.repo.get_contests_in_period(&start, &end).await?;
-        if contests.is_empty() {
-            log::info!("No contests found for period {}-{:02}; applying inactivity RD inflation for all players with latest ratings", year, month);
-        } else {
-            log::info!(
-                "Processing {} contests for period {}-{:02}",
-                contests.len(),
-                year,
-                month
-            );
+        if !is_approved_status(&status) {
+            return Ok(());
         }
-
-        // Load existing latest ratings per player/scope (THIS IS THE KEY FIX!)
-        let mut latest: std::collections::HashMap<(String, RatingScope), RatingState> =
-            std::collections::HashMap::new();
-
-        // Get all unique players from the contests first
-        let mut all_players = std::collections::HashSet::new();
-        for c in contests.iter() {
-            let cid = c
-                .get("id")
-                .or_else(|| c.get("_id"))
-                .and_then(|v| v.as_str())
-                .ok_or(SharedError::Database("contest missing id".into()))?;
-            let cid = cid.replace("contest:", "contest/");
-            let players = self.repo.get_contest_players(&cid).await?;
-            for player in players {
-                all_players.insert(player);
+        let games = self.repo.get_contest_games(contest_id).await?;
+        match resolve_contest_base_game(&self.repo.db, &games).await? {
+            BaseGameResolution::Skip { reason } => {
+                log::info!("Contest {} skipped for ratings: {}", contest_id, reason);
+                Ok(())
             }
-        }
-
-        // Also include all players that currently have a latest rating (to inflate RD when inactive)
-        if let Ok(existing_latest_players) =
-            self.repo.get_all_latest_player_ids("global", None).await
-        {
-            for pid in existing_latest_players {
-                all_players.insert(pid);
-            }
-        }
-
-        // Load existing ratings for all players in scope (contest participants plus anyone with a latest rating)
-        let mut last_period_end_by_player: std::collections::HashMap<String, String> =
-            std::collections::HashMap::new();
-        let mut prior_games_played: std::collections::HashMap<String, i32> =
-            std::collections::HashMap::new();
-        for player_id in &all_players {
-            if let Some(existing_rating) = self
-                .repo
-                .get_latest_rating("global", None, player_id)
-                .await?
-            {
-                let rating = existing_rating
-                    .get("rating")
-                    .and_then(|x| x.as_f64())
-                    .unwrap_or(self.params.default_rating);
-                let rd = existing_rating
-                    .get("rd")
-                    .and_then(|x| x.as_f64())
-                    .unwrap_or(self.params.default_rd);
-                let volatility = existing_rating
-                    .get("volatility")
-                    .and_then(|x| x.as_f64())
-                    .unwrap_or(self.params.default_vol);
-                let existing_gp = existing_rating
-                    .get("games_played")
-                    .and_then(|x| x.as_i64())
-                    .unwrap_or(0) as i32;
-                prior_games_played.insert(player_id.clone(), existing_gp);
-                if let Some(lpe) = existing_rating
-                    .get("last_period_end")
-                    .and_then(|x| x.as_str())
+            BaseGameResolution::Game { scope_id } => {
+                if self
+                    .repo
+                    .has_later_rated_contest(&scope_id, &start, contest_id)
+                    .await?
                 {
-                    last_period_end_by_player.insert(player_id.clone(), lpe.to_string());
-                }
-
-                latest.insert(
-                    (player_id.clone(), RatingScope::Global),
-                    RatingState {
-                        rating,
-                        rd,
-                        vol: volatility,
-                    },
-                );
-            }
-        }
-
-        // Build samples per player for this month using REAL contest results
-        let mut samples_by_player: std::collections::HashMap<String, Vec<OpponentSample>> =
-            std::collections::HashMap::new();
-        let mut games_played: std::collections::HashMap<String, i32> =
-            std::collections::HashMap::new();
-        let mut wins_by_player: std::collections::HashMap<String, i32> =
-            std::collections::HashMap::new();
-        let mut losses_by_player: std::collections::HashMap<String, i32> =
-            std::collections::HashMap::new();
-
-        for c in contests.iter() {
-            let cid = c
-                .get("id")
-                .or_else(|| c.get("_id"))
-                .and_then(|v| v.as_str())
-                .ok_or(SharedError::Database("contest missing id".into()))?;
-            let cid = cid.replace("contest:", "contest/");
-            let contest_results = self.repo.get_contest_results(&cid).await?;
-            if contest_results.len() < 2 {
-                continue;
-            }
-
-            let weight = 1.0; // Each contest has equal weight
-
-            // Process actual contest results and track wins/losses
-            for (player_id, player_place) in &contest_results {
-                *games_played.entry(player_id.clone()).or_insert(0) += 1;
-
-                // Track wins and losses based on placement
-                if let Some(place) = player_place {
-                    if *place == 1 {
-                        *wins_by_player.entry(player_id.clone()).or_insert(0) += 1;
-                    } else {
-                        *losses_by_player.entry(player_id.clone()).or_insert(0) += 1;
-                    }
-                }
-
-                // Compare this player against all other players
-                for (opponent_id, opponent_place) in &contest_results {
-                    if player_id == opponent_id {
-                        continue;
-                    }
-
-                    // Determine score based on placements
-                    let score = match (player_place, opponent_place) {
-                        (Some(p_place), Some(o_place)) => {
-                            if p_place < o_place {
-                                1.0
-                            } else if p_place > o_place {
-                                0.0
-                            } else {
-                                0.5
-                            }
-                        }
-                        _ => 0.5,
-                    };
-
-                    // Get opponent's current rating
-                    let opp_state = *latest
-                        .entry((opponent_id.clone(), RatingScope::Global))
-                        .or_insert(RatingState {
-                            rating: self.params.default_rating,
-                            rd: self.params.default_rd,
-                            vol: self.params.default_vol,
-                        });
-
-                    samples_by_player
-                        .entry(player_id.clone())
-                        .or_default()
-                        .push(OpponentSample {
-                            opp_rating: opp_state.rating,
-                            opp_rd: opp_state.rd,
-                            score,
-                            weight,
-                        });
-                }
-            }
-        }
-
-        // Helper: months difference between two ISO dates (YYYY-MM-01T00:00:00Z)
-        fn months_between(a: &str, b: &str) -> i32 {
-            let parse = |s: &str| -> Option<(i32, i32)> {
-                let date_part = s.split('T').next()?;
-                let parts: Vec<&str> = date_part.split('-').collect();
-                if parts.len() < 2 {
-                    return None;
-                }
-                let y = parts[0].parse::<i32>().ok()?;
-                let m = parts[1].parse::<i32>().ok()?;
-                Some((y, m))
-            };
-            match (parse(a), parse(b)) {
-                (Some((y1, m1)), Some((y2, m2))) => (y2 - y1) * 12 + (m2 - m1),
-                _ => 1,
-            }
-        }
-
-        // Apply Glicko2 updates across all players in scope, inflating RD for those with no games
-        for player in all_players.into_iter() {
-            let key = (player.clone(), RatingScope::Global);
-            let current_state = *latest.entry(key.clone()).or_insert(RatingState {
-                rating: self.params.default_rating,
-                rd: self.params.default_rd,
-                vol: self.params.default_vol,
-            });
-
-            let samples = samples_by_player.remove(&player).unwrap_or_default();
-            let updated = if samples.is_empty() {
-                // Player had no games this period - apply RD inflation by exact months inactive
-                let t = if let Some(prev_end) = last_period_end_by_player.get(&player) {
-                    let diff = months_between(prev_end, &end);
-                    if diff <= 0 {
-                        1
-                    } else {
-                        diff
-                    }
+                    self.rebuild_game(&scope_id).await
                 } else {
-                    1
-                };
-                let inflated = pre_period_inflate_rd(current_state, t as f64);
-                RatingState {
-                    rd: inflated.rd.min(self.params.default_rd),
-                    ..inflated
+                    self.apply_contest_from_db(contest_id, &scope_id, &start)
+                        .await
                 }
-            } else {
-                // Player had games - apply full Glicko2 update
-                update_period(current_state, &samples, self.params)
-            };
-            latest.insert(key, updated);
-        }
-
-        // Persist latest and history docs (global scope)
-        let period_end = end.clone();
-        let now = Utc::now().to_rfc3339();
-        for ((player_id, scope), state) in latest.into_iter() {
-            if let RatingScope::Global = scope {
-                let period_gp = *games_played.get(&player_id).unwrap_or(&0);
-                let prior_gp = *prior_games_played.get(&player_id).unwrap_or(&0);
-                let total_gp = prior_gp.saturating_add(period_gp);
-                let wins = *wins_by_player.get(&player_id).unwrap_or(&0);
-                let losses = *losses_by_player.get(&player_id).unwrap_or(&0);
-                self.repo
-                    .upsert_latest_rating_global(
-                        &player_id,
-                        state.rating,
-                        state.rd,
-                        state.vol,
-                        total_gp,
-                        &period_end,
-                        &now,
-                    )
-                    .await?;
-
-                self.repo
-                    .insert_rating_history_global(
-                        &player_id,
-                        &period_end,
-                        state.rating,
-                        state.rd,
-                        state.vol,
-                        period_gp,
-                        wins,
-                        losses,
-                        0,
-                        &now,
-                    )
-                    .await?;
             }
+        }
+    }
+
+    pub async fn on_contest_removed_from_ratings(&self, contest_id: &str) -> Result<()> {
+        let games = self.repo.get_contest_games(contest_id).await.unwrap_or_default();
+        match resolve_contest_base_game(&self.repo.db, &games).await {
+            Ok(BaseGameResolution::Game { scope_id }) => self.rebuild_game(&scope_id).await,
+            _ => {
+                // Contest edges may already be gone; rebuild every game that still has this contest in history.
+                self.rebuild_games_for_contest_history(contest_id).await
+            }
+        }
+    }
+
+    pub async fn on_approved_contest_edited(
+        &self,
+        contest_id: &str,
+        previous_scope: Option<String>,
+    ) -> Result<()> {
+        if let Some(scope) = previous_scope {
+            self.rebuild_game(&scope).await?;
+        }
+        let games = self.repo.get_contest_games(contest_id).await?;
+        if let Ok(BaseGameResolution::Game { scope_id }) =
+            resolve_contest_base_game(&self.repo.db, &games).await
+        {
+            self.rebuild_game(&scope_id).await?;
         }
         Ok(())
     }
 
-    pub async fn recompute_month(&self, period: Option<String>) -> Result<()> {
-        // `recompute_month_with_history` is the correct monthly update implementation:
-        // it loads prior (rating, RD, volatility) state and applies inactivity RD inflation.
-        self.recompute_month_with_history(period).await
+    pub async fn resolve_contest_scope(&self, contest_id: &str) -> Result<Option<String>> {
+        let games = self.repo.get_contest_games(contest_id).await?;
+        match resolve_contest_base_game(&self.repo.db, &games).await? {
+            BaseGameResolution::Game { scope_id } => Ok(Some(scope_id)),
+            BaseGameResolution::Skip { .. } => Ok(None),
+        }
+    }
+
+    pub async fn rebuild_game(&self, scope_id: &str) -> Result<()> {
+        self.repo.clear_game_ratings(scope_id).await?;
+        let contests = self.repo.get_approved_contests_sorted().await?;
+        let mut states: HashMap<(String, String), PlayerGameState> = HashMap::new();
+        for contest in &contests {
+            let cid = contest_id(contest);
+            let games = self.repo.get_contest_games(&cid).await?;
+            match resolve_contest_base_game(&self.repo.db, &games).await? {
+                BaseGameResolution::Game { scope_id: sid } if sid == scope_id => {
+                    if let Err(e) = self.apply_contest_in_memory(contest, &mut states, true).await {
+                        log::warn!("Skipping contest {} while rebuilding {}: {}", cid, scope_id, e);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let now = Utc::now().to_rfc3339();
+        for ((player_id, sid), state) in states {
+            if sid != scope_id {
+                continue;
+            }
+            self.repo
+                .upsert_latest_openskill(
+                    &player_id,
+                    &sid,
+                    state.rating.mu,
+                    state.rating.sigma,
+                    state.rating.ordinal(),
+                    state.rating.display_rating(),
+                    state.games_played,
+                    state.last_played_at.as_deref().unwrap_or(&now),
+                    &now,
+                )
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn rebuild_games_for_contest_history(&self, contest_id: &str) -> Result<()> {
+        let mut res = self
+            .repo
+            .db
+            .query("SELECT scope_id FROM rating_history WHERE contest_id = $contest_id")
+            .bind(("contest_id", contest_id.to_string()))
+            .await
+            .map_err(|e| SharedError::Database(format!("Failed to find rated scopes: {}", e)))?;
+        let rows: Vec<Value> = res.take(0).unwrap_or_default();
+        let mut scopes = HashSet::new();
+        for row in rows {
+            if let Some(sid) = row.get("scope_id").and_then(|v| v.as_str()) {
+                scopes.insert(sid.to_string());
+            }
+        }
+        for scope in scopes {
+            self.rebuild_game(&scope).await?;
+        }
+        Ok(())
+    }
+
+    async fn apply_contest_from_db(
+        &self,
+        contest_id: &str,
+        scope_id: &str,
+        start: &str,
+    ) -> Result<()> {
+        let results = self.repo.get_contest_results(contest_id).await?;
+        let placed: Vec<(String, usize)> = results
+            .into_iter()
+            .filter_map(|(pid, place)| place.filter(|p| *p > 0).map(|p| (pid, p as usize)))
+            .collect();
+        if placed.len() < 2 {
+            log::info!("Contest {} skipped: fewer than 2 placed players", contest_id);
+            return Ok(());
+        }
+
+        let mut ratings = Vec::new();
+        let mut ranks = Vec::new();
+        let mut priors = Vec::new();
+        for (pid, place) in &placed {
+            let prior = self.load_player_game_state(pid, scope_id).await?;
+            let inflated = inflate_rating(prior.rating, prior.last_played_at.as_deref(), Some(start));
+            ratings.push(inflated);
+            ranks.push(*place);
+            priors.push(prior);
+        }
+        let updated = rate_ffa(&ratings, &ranks);
+        let now = Utc::now().to_rfc3339();
+        for (i, (pid, _)) in placed.iter().enumerate() {
+            let games_played = priors[i].games_played.saturating_add(1);
+            let next = updated[i];
+            self.repo
+                .insert_history_openskill(
+                    pid,
+                    scope_id,
+                    contest_id,
+                    start,
+                    next.mu,
+                    next.sigma,
+                    next.ordinal(),
+                    next.display_rating(),
+                    &now,
+                )
+                .await?;
+            self.repo
+                .upsert_latest_openskill(
+                    pid,
+                    scope_id,
+                    next.mu,
+                    next.sigma,
+                    next.ordinal(),
+                    next.display_rating(),
+                    games_played,
+                    start,
+                    &now,
+                )
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn apply_contest_in_memory(
+        &self,
+        contest: &Value,
+        states: &mut HashMap<(String, String), PlayerGameState>,
+        write_history: bool,
+    ) -> Result<()> {
+        let cid = contest_id(contest);
+        let start = datetime_field(contest, "start").unwrap_or_else(|| Utc::now().to_rfc3339());
+        let games = self.repo.get_contest_games(&cid).await?;
+        let scope_id = match resolve_contest_base_game(&self.repo.db, &games).await? {
+            BaseGameResolution::Game { scope_id } => scope_id,
+            BaseGameResolution::Skip { reason } => {
+                log::info!("Contest {} skipped for ratings: {}", cid, reason);
+                return Ok(());
+            }
+        };
+        let results = self.repo.get_contest_results(&cid).await?;
+        let placed: Vec<(String, usize)> = results
+            .into_iter()
+            .filter_map(|(pid, place)| place.filter(|p| *p > 0).map(|p| (pid, p as usize)))
+            .collect();
+        if placed.len() < 2 {
+            return Ok(());
+        }
+
+        let mut ratings = Vec::new();
+        let mut ranks = Vec::new();
+        for (pid, place) in &placed {
+            let key = (pid.clone(), scope_id.clone());
+            let prior = states.get(&key).cloned().unwrap_or(PlayerGameState {
+                rating: Rating::default(),
+                games_played: 0,
+                last_played_at: None,
+            });
+            ratings.push(inflate_rating(
+                prior.rating,
+                prior.last_played_at.as_deref(),
+                Some(&start),
+            ));
+            ranks.push(*place);
+        }
+        let updated = rate_ffa(&ratings, &ranks);
+        let now = Utc::now().to_rfc3339();
+        for (i, (pid, _)) in placed.iter().enumerate() {
+            let key = (pid.clone(), scope_id.clone());
+            let games_played = states
+                .get(&key)
+                .map(|s| s.games_played)
+                .unwrap_or(0)
+                .saturating_add(1);
+            let next = updated[i];
+            if write_history {
+                self.repo
+                    .insert_history_openskill(
+                        pid,
+                        &scope_id,
+                        &cid,
+                        &start,
+                        next.mu,
+                        next.sigma,
+                        next.ordinal(),
+                        next.display_rating(),
+                        &now,
+                    )
+                    .await?;
+            }
+            states.insert(
+                key,
+                PlayerGameState {
+                    rating: next,
+                    games_played,
+                    last_played_at: Some(start.clone()),
+                },
+            );
+        }
+        Ok(())
+    }
+
+    async fn load_player_game_state(
+        &self,
+        player_id: &str,
+        scope_id: &str,
+    ) -> Result<PlayerGameState> {
+        if let Some(row) = self
+            .repo
+            .get_latest_rating("game", Some(scope_id), player_id)
+            .await?
+        {
+            let mu = row.get("mu").and_then(|v| v.as_f64()).unwrap_or(Rating::default().mu);
+            let sigma = row
+                .get("sigma")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(SIGMA);
+            let games_played = row.get("games_played").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let last_played_at = datetime_field(&row, "last_played_at");
+            Ok(PlayerGameState {
+                rating: Rating::new(mu, sigma),
+                games_played,
+                last_played_at,
+            })
+        } else {
+            Ok(PlayerGameState {
+                rating: Rating::default(),
+                games_played: 0,
+                last_played_at: None,
+            })
+        }
     }
 
     pub async fn get_leaderboard(
@@ -561,100 +474,213 @@ impl RatingsUsecase {
         min_games: i32,
         limit: i32,
     ) -> Result<Vec<RatingLeaderboardEntryDto>> {
-        let (scope_type, scope_id_opt) = match scope {
-            RatingScope::Global => ("global", None),
-            RatingScope::Game(ref gid) => ("game", Some(gid.as_str())),
-        };
-        let rows = self
-            .repo
-            .get_leaderboard(scope_type, scope_id_opt, min_games, limit)
-            .await?;
-
-        // Log the raw data for debugging
-        log::info!("Raw leaderboard data: {:?}", rows);
-
+        let rows = self.leaderboard_rows(scope, min_games, limit).await?;
         let mut out = Vec::new();
-        for v in rows.into_iter() {
-            let player_id = v
-                .get("player_id")
-                .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .to_string();
-            let rating = v.get("rating").and_then(|x| x.as_f64()).unwrap_or(1500.0);
-            let rd = v.get("rd").and_then(|x| x.as_f64()).unwrap_or(350.0);
-            let games_played = v.get("games_played").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
-            let last_active = v
-                .get("last_active")
-                .and_then(|x| x.as_str())
-                .map(|s| s.to_string());
-            let contest_id = v
-                .get("contest_id")
-                .and_then(|x| x.as_str())
-                .map(|s| s.to_string());
-
-            // Get player information from the joined data
-            let handle = v
-                .get("handle")
-                .and_then(|x| x.as_str())
-                .map(|s| s.to_string());
-            let firstname = v
-                .get("firstname")
-                .and_then(|x| x.as_str())
-                .unwrap_or("Unknown")
-                .to_string();
-
-            // Log individual player data for debugging
-            log::info!("Player data: player_id={}, handle={:?}, firstname={}, last_active={:?}, contest_id={:?}", player_id, handle, firstname, last_active, contest_id);
-
+        for v in rows {
             out.push(RatingLeaderboardEntryDto {
-                player_id,
-                handle,
-                rating,
-                rd,
-                games_played,
-                last_active,
-                contest_id,
+                player_id: v
+                    .get("player_id")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                handle: v
+                    .get("handle")
+                    .or_else(|| v.get("player_handle"))
+                    .and_then(|x| x.as_str())
+                    .map(|s| s.to_string()),
+                rating: v.get("rating").and_then(|x| x.as_f64()).unwrap_or(1500.0),
+                rd: v.get("sigma").and_then(|x| x.as_f64()).unwrap_or(SIGMA),
+                mu: v.get("mu").and_then(|x| x.as_f64()).unwrap_or(25.0),
+                sigma: v.get("sigma").and_then(|x| x.as_f64()).unwrap_or(SIGMA),
+                ordinal: v.get("ordinal").and_then(|x| x.as_f64()).unwrap_or(0.0),
+                percentile: v.get("percentile").and_then(|x| x.as_f64()),
+                games_played: v.get("games_played").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
+                last_active: v
+                    .get("last_active")
+                    .or_else(|| v.get("last_played_at"))
+                    .and_then(|x| x.as_str())
+                    .map(|s| s.to_string()),
+                contest_id: None,
             });
         }
         Ok(out)
     }
 
+    pub async fn get_simple_leaderboard(
+        &self,
+        scope: RatingScope,
+        min_games: i32,
+        limit: i32,
+    ) -> Result<Vec<Value>> {
+        self.leaderboard_rows(scope, min_games, limit).await
+    }
+
+    pub async fn get_leaderboard_with_contest_data(
+        &self,
+        scope: RatingScope,
+        min_games: i32,
+        limit: i32,
+    ) -> Result<Vec<Value>> {
+        self.leaderboard_rows(scope, min_games, limit).await
+    }
+
+    async fn leaderboard_rows(
+        &self,
+        scope: RatingScope,
+        min_games: i32,
+        limit: i32,
+    ) -> Result<Vec<Value>> {
+        match scope {
+            RatingScope::Game(gid) => {
+                let mut rows = self
+                    .repo
+                    .get_leaderboard("game", Some(&gid), min_games, limit.max(500))
+                    .await?;
+                for row in &mut rows {
+                    inflate_leaderboard_row(row);
+                }
+                rows.sort_by(|a, b| {
+                    let oa = a.get("ordinal").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let ob = b.get("ordinal").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    ob.partial_cmp(&oa).unwrap_or(std::cmp::Ordering::Equal)
+                });
+                rows.truncate(limit.max(0) as usize);
+                Ok(rows)
+            }
+            RatingScope::Global => self.overall_leaderboard(min_games, limit).await,
+        }
+    }
+
+    async fn overall_leaderboard(&self, min_games: i32, limit: i32) -> Result<Vec<Value>> {
+        let rows = self.repo.get_all_game_latest_ratings().await?;
+        let mut by_game: HashMap<String, Vec<(String, f64, i32)>> = HashMap::new();
+        let mut games_played: HashMap<String, i32> = HashMap::new();
+        for row in rows {
+            let player_id = row
+                .get("player_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let scope_id = row
+                .get("scope_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if player_id.is_empty() || scope_id.is_empty() {
+                continue;
+            }
+            let gp = row.get("games_played").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            if gp < min_games {
+                continue;
+            }
+            let mut inflated = row.clone();
+            inflate_leaderboard_row(&mut inflated);
+            let ordinal = inflated
+                .get("ordinal")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            by_game
+                .entry(scope_id)
+                .or_default()
+                .push((player_id.clone(), ordinal, gp));
+            *games_played.entry(player_id).or_insert(0) += gp;
+        }
+
+        let mut percentiles: HashMap<String, Vec<f64>> = HashMap::new();
+        for players in by_game.values_mut() {
+            players.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            let n = players.len() as f64;
+            if n <= 0.0 {
+                continue;
+            }
+            for (idx, (pid, _, _)) in players.iter().enumerate() {
+                let pct = if n == 1.0 {
+                    1.0
+                } else {
+                    1.0 - (idx as f64) / (n - 1.0)
+                };
+                percentiles.entry(pid.clone()).or_default().push(pct);
+            }
+        }
+
+        let mut out = Vec::new();
+        for (player_id, pcts) in percentiles {
+            let avg = pcts.iter().sum::<f64>() / pcts.len() as f64;
+            let handle = self.player_handle(&player_id).await;
+            out.push(serde_json::json!({
+                "player_id": player_id,
+                "handle": handle,
+                "player_handle": handle,
+                "rating": 1500.0 + (avg - 0.5) * 400.0,
+                "percentile": avg,
+                "ordinal": avg,
+                "games_played": games_played.get(&player_id).copied().unwrap_or(0),
+                "mu": 25.0,
+                "sigma": SIGMA,
+                "rd": SIGMA,
+            }));
+        }
+        out.sort_by(|a, b| {
+            let pa = a.get("percentile").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let pb = b.get("percentile").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            pb.partial_cmp(&pa).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        out.truncate(limit.max(0) as usize);
+        Ok(out)
+    }
+
+    async fn player_handle(&self, player_id: &str) -> Option<String> {
+        let key = player_id
+            .trim_start_matches("player/")
+            .trim_start_matches("player:");
+        let rows = self.repo.debug_player_document(key).await.ok()?;
+        rows.into_iter().next().and_then(|p| {
+            p.get("handle")
+                .or_else(|| p.get("firstname"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        })
+    }
+
     pub async fn get_player_ratings(&self, player_id: &str) -> Result<Vec<PlayerRatingDto>> {
         let rows = self.repo.get_player_latest_ratings(player_id).await?;
         let mut out = Vec::new();
-        for v in rows.into_iter() {
+        for mut v in rows {
             let scope_type = v
                 .get("scope_type")
                 .and_then(|x| x.as_str())
-                .unwrap_or("global");
-            let scope = if scope_type == "game" {
-                let sid = v
-                    .get("scope_id")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                RatingScope::Game(sid)
-            } else {
-                RatingScope::Global
-            };
+                .unwrap_or("game");
+            if scope_type != "game" {
+                continue;
+            }
+            inflate_leaderboard_row(&mut v);
+            let sid = v
+                .get("scope_id")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            let game_name = self.repo.get_game_name(&sid).await.ok().flatten();
             out.push(PlayerRatingDto {
                 player_id: player_id.to_string(),
-                scope,
+                scope: RatingScope::Game(sid),
                 rating: v.get("rating").and_then(|x| x.as_f64()).unwrap_or(1500.0),
-                rd: v.get("rd").and_then(|x| x.as_f64()).unwrap_or(350.0),
-                volatility: v.get("volatility").and_then(|x| x.as_f64()).unwrap_or(0.06),
+                rd: v.get("sigma").and_then(|x| x.as_f64()).unwrap_or(SIGMA),
+                volatility: 0.0,
+                mu: v.get("mu").and_then(|x| x.as_f64()).unwrap_or(25.0),
+                sigma: v.get("sigma").and_then(|x| x.as_f64()).unwrap_or(SIGMA),
+                ordinal: v.get("ordinal").and_then(|x| x.as_f64()).unwrap_or(0.0),
                 games_played: v.get("games_played").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
-                last_period_end: v
-                    .get("last_period_end")
-                    .and_then(|x| x.as_str())
-                    .map(|s| s.to_string()),
-                updated_at: v
-                    .get("updated_at")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("")
-                    .to_string(),
+                last_period_end: datetime_field(&v, "last_played_at"),
+                last_played_at: datetime_field(&v, "last_played_at"),
+                game_name,
+                updated_at: datetime_field(&v, "updated_at").unwrap_or_default(),
             });
         }
+        out.sort_by(|a, b| {
+            b.ordinal
+                .partial_cmp(&a.ordinal)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         Ok(out)
     }
 
@@ -663,363 +689,188 @@ impl RatingsUsecase {
         player_id: &str,
         scope: RatingScope,
     ) -> Result<Vec<PlayerRatingHistoryPointDto>> {
-        let (scope_type, scope_id_opt) = match scope {
-            RatingScope::Global => ("global", None),
-            RatingScope::Game(ref gid) => ("game", Some(gid.as_str())),
+        let rows = match scope.clone() {
+            RatingScope::Game(gid) => {
+                self.repo
+                    .get_rating_history(player_id, "game", Some(&gid), 500)
+                    .await?
+            }
+            RatingScope::Global => {
+                let ratings = self.repo.get_player_latest_ratings(player_id).await?;
+                let mut all = Vec::new();
+                for r in ratings {
+                    if r.get("scope_type").and_then(|v| v.as_str()) != Some("game") {
+                        continue;
+                    }
+                    if let Some(sid) = r.get("scope_id").and_then(|v| v.as_str()) {
+                        let mut hist = self
+                            .repo
+                            .get_rating_history(player_id, "game", Some(sid), 500)
+                            .await?;
+                        all.append(&mut hist);
+                    }
+                }
+                all
+            }
         };
-        let rows = self
-            .repo
-            .get_rating_history(player_id, scope_type, scope_id_opt, 180)
-            .await?;
         let mut out = Vec::new();
-        for v in rows.into_iter() {
+        for v in rows {
+            let sid = v
+                .get("scope_id")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            let period = datetime_field(&v, "contest_start")
+                .or_else(|| datetime_field(&v, "period_end"))
+                .unwrap_or_default();
             out.push(PlayerRatingHistoryPointDto {
                 player_id: player_id.to_string(),
-                scope: scope.clone(),
-                period_end: v
-                    .get("period_end")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("")
-                    .to_string(),
+                scope: if sid.is_empty() {
+                    scope.clone()
+                } else {
+                    RatingScope::Game(sid)
+                },
+                period_end: period,
                 rating: v.get("rating").and_then(|x| x.as_f64()).unwrap_or(1500.0),
-                rd: v.get("rd").and_then(|x| x.as_f64()).unwrap_or(350.0),
-                volatility: v.get("volatility").and_then(|x| x.as_f64()).unwrap_or(0.06),
-                period_games: v.get("period_games").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
-                wins: v.get("wins").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
-                losses: v.get("losses").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
-                draws: v.get("draws").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
+                rd: v.get("sigma").and_then(|x| x.as_f64()).unwrap_or(SIGMA),
+                volatility: 0.0,
+                mu: v.get("mu").and_then(|x| x.as_f64()).unwrap_or(25.0),
+                sigma: v.get("sigma").and_then(|x| x.as_f64()).unwrap_or(SIGMA),
+                ordinal: v.get("ordinal").and_then(|x| x.as_f64()).unwrap_or(0.0),
+                period_games: 1,
+                wins: 0,
+                losses: 0,
+                draws: 0,
+                contest_id: v
+                    .get("contest_id")
+                    .and_then(|x| x.as_str())
+                    .map(|s| s.to_string()),
             });
         }
+        out.sort_by(|a, b| a.period_end.cmp(&b.period_end));
         Ok(out)
     }
 
-    /// Debug a single player's activity and RD update decision within a given period (YYYY-MM)
-    pub async fn debug_player_period_activity(&self, email: &str, period: &str) -> Result<Value> {
-        // Resolve player_id from email
-        let player_id_opt = self.get_player_id_by_email(email).await?;
-        let player_id = if let Some(pid) = player_id_opt {
-            pid
-        } else {
-            return Ok(serde_json::json!({
-                "email": email,
-                "error": "player_not_found"
-            }));
-        };
-
-        // Parse period boundaries
-        let parts: Vec<_> = period.split('-').collect();
-        if parts.len() != 2 {
-            return Err(SharedError::BadRequest(format!(
-                "Invalid period: {}",
-                period
-            )));
+    pub async fn predict(&self, game_id: &str, player_ids: &[String]) -> Result<RatingPredictDto> {
+        if player_ids.len() < 2 {
+            return Err(SharedError::BadRequest(
+                "predict requires at least two player_ids".into(),
+            ));
         }
-        let year = parts[0]
-            .parse::<i32>()
-            .map_err(|_| SharedError::BadRequest("invalid year".into()))?;
-        let month = parts[1]
-            .parse::<u32>()
-            .map_err(|_| SharedError::BadRequest("invalid month".into()))?;
-        let start = format!("{:04}-{:02}-01T00:00:00Z", year, month);
-        let next_month = if month == 12 {
-            (year + 1, 1)
-        } else {
-            (year, month + 1)
-        };
-        let end = format!("{:04}-{:02}-01T00:00:00Z", next_month.0, next_month.1);
-
-        // Gather contests in period and build samples for this player
-        let contests = self.repo.get_contests_in_period(&start, &end).await?;
-        let mut samples: Vec<OpponentSample> = Vec::new();
-        let mut contests_with_player = 0usize;
-
-        // Load latest rating for this player (if any)
-        let current_state = if let Some(existing_rating) = self
-            .repo
-            .get_latest_rating("global", None, &player_id)
-            .await?
-        {
-            let rating = existing_rating
-                .get("rating")
-                .and_then(|x| x.as_f64())
-                .unwrap_or(self.params.default_rating);
-            let rd = existing_rating
-                .get("rd")
-                .and_then(|x| x.as_f64())
-                .unwrap_or(self.params.default_rd);
-            let volatility = existing_rating
-                .get("volatility")
-                .and_then(|x| x.as_f64())
-                .unwrap_or(self.params.default_vol);
-            RatingState {
-                rating,
-                rd,
-                vol: volatility,
-            }
-        } else {
-            RatingState {
-                rating: self.params.default_rating,
-                rd: self.params.default_rd,
-                vol: self.params.default_vol,
-            }
-        };
-
-        // For collecting opponent RDs
-        let mut opponent_rds: Vec<f64> = Vec::new();
-
-        for c in contests.iter() {
-            let cid = c
-                .get("id")
-                .or_else(|| c.get("_id"))
-                .and_then(|v| v.as_str())
-                .ok_or(SharedError::Database("contest missing id".into()))?;
-            let cid = cid.replace("contest:", "contest/");
-            let contest_results = self.repo.get_contest_results(&cid).await?;
-            if contest_results.len() < 2 {
-                continue;
-            }
-            let weight = 1.0;
-
-            // Determine if player participates
-            let mut player_present = false;
-            for (pid, _) in &contest_results {
-                if *pid == player_id {
-                    player_present = true;
-                    break;
-                }
-            }
-            if !player_present {
-                continue;
-            }
-            contests_with_player += 1;
-
-            // Compute player's place for scoring
-            let mut player_place_opt: Option<i32> = None;
-            for (pid, place) in &contest_results {
-                if *pid == player_id {
-                    player_place_opt = *place;
-                    break;
-                }
-            }
-            for (opp_id, opp_place) in &contest_results {
-                if *opp_id == player_id {
-                    continue;
-                }
-                let score = match (player_place_opt, *opp_place) {
-                    (Some(p_place), Some(o_place)) => {
-                        if p_place < o_place {
-                            1.0
-                        } else if p_place > o_place {
-                            0.0
-                        } else {
-                            0.5
-                        }
-                    }
-                    _ => 0.5,
-                };
-                // Load opponent latest rating from DB for accuracy
-                let (opp_rating, opp_rd) =
-                    if let Some(r) = self.repo.get_latest_rating("global", None, opp_id).await? {
-                        let r0 = r
-                            .get("rating")
-                            .and_then(|x| x.as_f64())
-                            .unwrap_or(self.params.default_rating);
-                        let rd0 = r
-                            .get("rd")
-                            .and_then(|x| x.as_f64())
-                            .unwrap_or(self.params.default_rd);
-                        (r0, rd0)
-                    } else {
-                        (self.params.default_rating, self.params.default_rd)
-                    };
-                opponent_rds.push(opp_rd);
-                samples.push(OpponentSample {
-                    opp_rating,
-                    opp_rd,
-                    score,
-                    weight,
-                });
-            }
+        let scope_id = super::base_game::normalize_game_id(game_id);
+        let mut ratings = Vec::new();
+        let mut players = Vec::new();
+        for pid in player_ids {
+            let state = self.load_player_game_state(pid, &scope_id).await?;
+            let inflated = inflate_state(&state, None);
+            let low = state.games_played == 0;
+            ratings.push(inflated);
+            players.push((pid.clone(), inflated, low));
         }
-
-        // Decide path and compute after state
-        let before = current_state;
-        let after = if samples.is_empty() {
-            // Inactivity inflation path
-            RatingState {
-                rating: before.rating,
-                rd: (before.rd.powi(2) + before.vol.powi(2))
-                    .sqrt()
-                    .min(self.params.default_rd),
-                vol: before.vol,
-            }
-        } else {
-            update_period(before, &samples, self.params)
-        };
-
-        // Compute Glicko-2 internals for transparency when there are samples
-        let mut internals = serde_json::json!({});
-        if !samples.is_empty() {
-            // Helpers (duplicate minimal logic here)
-            let to_mu = |r: f64| (r - 1500.0) / 173.7178;
-            let to_phi = |rd: f64| rd / 173.7178;
-            let g = |phi_j: f64| {
-                1.0 / (1.0 + 3.0 * phi_j.powi(2) / std::f64::consts::PI.powi(2)).sqrt()
-            };
-            let e = |mu: f64, mu_j: f64, phi_j: f64| 1.0 / (1.0 + (-g(phi_j) * (mu - mu_j)).exp());
-
-            let mu = to_mu(before.rating);
-            let phi = to_phi(before.rd);
-
-            let mut v_inv = 0.0f64;
-            let mut delta_num = 0.0f64;
-            let mut exp_sum = 0.0f64;
-            let mut score_sum = 0.0f64;
-            for s in &samples {
-                let mu_j = to_mu(s.opp_rating);
-                let phi_j = to_phi(s.opp_rd);
-                let g_phi = g(phi_j);
-                let e_val = e(mu, mu_j, phi_j);
-                v_inv += s.weight * (g_phi * g_phi * e_val * (1.0 - e_val));
-                delta_num += s.weight * g_phi * (s.score - e_val);
-                exp_sum += e_val;
-                score_sum += s.score;
-            }
-            let v = if v_inv > 0.0 {
-                1.0 / v_inv
-            } else {
-                f64::INFINITY
-            };
-            let delta = if v.is_finite() { v * delta_num } else { 0.0 };
-
-            // Volatility update approximation (copy of our method's structure)
-            let sigma = before.vol;
-            let a = (sigma * sigma).ln();
-            let tau = self.params.tau;
-            let mut a_low = a - 10.0;
-            let mut a_high = a + 10.0;
-            let f = |x: f64| {
-                let ex = (x).exp();
-                let phi_sq = phi * phi;
-                let top = ex * (delta * delta - phi_sq - v - ex);
-                let bot = 2.0 * (phi_sq + v + ex) * (phi_sq + v + ex);
-                (top / bot) - ((x - a) / (tau * tau))
-            };
-            for _ in 0..30 {
-                let mid = (a_low + a_high) / 2.0;
-                let f_low = f(a_low);
-                let f_mid = f(mid);
-                if f_mid * f_low < 0.0 {
-                    a_high = mid;
-                } else {
-                    a_low = mid;
-                }
-                if (a_high - a_low).abs() < 1e-6 {
-                    break;
-                }
-            }
-            let a_new = (a_low + a_high) / 2.0;
-            let sigma_prime = (a_new / 2.0).exp().sqrt();
-            let phi_star = (phi.powi(2) + sigma_prime.powi(2)).sqrt();
-
-            internals = serde_json::json!({
-                "expected_score_sum": exp_sum,
-                "actual_score_sum": score_sum,
-                "expected_score_avg": exp_sum / (samples.len() as f64),
-                "actual_score_avg": score_sum / (samples.len() as f64),
-                "v": v,
-                "delta": delta,
-                "sigma_before": sigma,
-                "sigma_after": sigma_prime,
-                "phi_before": phi,
-                "phi_star": phi_star
-            });
-        }
-
-        // Opponent RD stats
-        let opp_rd_stats = if opponent_rds.is_empty() {
-            None
-        } else {
-            let mut v = opponent_rds.clone();
-            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let sum: f64 = v.iter().sum();
-            let avg = sum / v.len() as f64;
-            let min = *v.first().unwrap();
-            let max = *v.last().unwrap();
-            Some(serde_json::json!({
-                "count": v.len(),
-                "avg": avg,
-                "min": min,
-                "max": max
-            }))
-        };
-
-        Ok(serde_json::json!({
-            "email": email,
-            "player_id": player_id,
-            "period": period,
-            "contests_total": contests.len(),
-            "contests_with_player": contests_with_player,
-            "samples_count": samples.len(),
-            "path": if samples.is_empty() { "inflation" } else { "update" },
-            "rd_before": before.rd,
-            "rd_after": after.rd,
-            "rating_before": before.rating,
-            "rating_after": after.rating,
-            "opponent_rd_stats": opp_rd_stats,
-            "internals": internals
-        }))
+        let wins = predict_win(&ratings);
+        let draw = predict_draw(&ratings);
+        Ok(RatingPredictDto {
+            game_id: scope_id,
+            draw_probability: draw,
+            players: players
+                .into_iter()
+                .enumerate()
+                .map(|(i, (player_id, rating, low_confidence))| RatingPredictPlayerDto {
+                    player_id,
+                    win_probability: wins.get(i).copied().unwrap_or(0.0),
+                    mu: rating.mu,
+                    sigma: rating.sigma,
+                    rating: rating.display_rating(),
+                    low_confidence,
+                })
+                .collect(),
+        })
     }
 
-    /// Debug function to check what's happening with player IDs
     pub async fn debug_player_ids(&self) -> Result<Vec<serde_json::Value>> {
         self.repo.debug_player_ids().await
     }
 
-    /// Debug function to check what collections exist in the database
     pub async fn debug_collections(&self) -> Result<Vec<Value>> {
         self.repo.debug_collections().await
     }
 
-    /// Debug function to check resulted_in vs players mismatch
     pub async fn debug_resulted_in_vs_players(&self) -> Result<Vec<Value>> {
         self.repo.debug_resulted_in_vs_players().await
     }
 
-    /// Get simple leaderboard without complex player joins
-    pub async fn get_simple_leaderboard(
-        &self,
-        scope: RatingScope,
-        min_games: i32,
-        limit: i32,
-    ) -> Result<Vec<Value>> {
-        let (scope_type, scope_id_opt) = match scope {
-            RatingScope::Global => ("global", None),
-            RatingScope::Game(ref gid) => ("game", Some(gid.as_str())),
-        };
-        self.repo
-            .get_simple_leaderboard(scope_type, scope_id_opt, min_games, limit)
-            .await
+    pub async fn debug_player_period_activity(&self, email: &str, period: &str) -> Result<Value> {
+        Ok(serde_json::json!({
+            "email": email,
+            "period": period,
+            "note": "OpenSkill ratings update when a contest is approved; monthly Glicko debug is retired."
+        }))
     }
 
-    /// Get leaderboard with player info from contest data
-    pub async fn get_leaderboard_with_contest_data(
-        &self,
-        scope: RatingScope,
-        min_games: i32,
-        limit: i32,
-    ) -> Result<Vec<Value>> {
-        let (scope_type, scope_id_opt) = match scope {
-            RatingScope::Global => ("global", None),
-            RatingScope::Game(ref gid) => ("game", Some(gid.as_str())),
-        };
-        self.repo
-            .get_leaderboard_with_contest_data(scope_type, scope_id_opt, min_games, limit)
-            .await
-    }
-
-    /// Get player ID by email
     pub async fn get_player_id_by_email(&self, email: &str) -> Result<Option<String>> {
         self.repo.get_player_id_by_email(email).await
+    }
+}
+
+fn contest_id(contest: &Value) -> String {
+    contest
+        .get("id")
+        .or_else(|| contest.get("_id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .replace("contest:", "contest/")
+}
+
+fn is_approved_status(status: &str) -> bool {
+    status.is_empty() || status == "approved"
+}
+
+fn parse_dt(s: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(s)
+        .ok()
+        .map(|dt| dt.with_timezone(&Utc))
+        .or_else(|| {
+            chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S")
+                .ok()
+                .map(|ndt| DateTime::<Utc>::from_naive_utc_and_offset(ndt, Utc))
+        })
+}
+
+fn days_between(earlier: &str, later: Option<&str>) -> f64 {
+    let Some(start) = parse_dt(earlier) else {
+        return 0.0;
+    };
+    let end = later
+        .and_then(parse_dt)
+        .unwrap_or_else(Utc::now);
+    (end - start).num_seconds().max(0) as f64 / 86400.0
+}
+
+fn inflate_rating(rating: Rating, last_played_at: Option<&str>, as_of: Option<&str>) -> Rating {
+    let Some(last) = last_played_at else {
+        return rating;
+    };
+    let days = days_between(last, as_of);
+    Rating::new(rating.mu, inflate_sigma_for_inactivity(rating.sigma, days))
+}
+
+fn inflate_state(state: &PlayerGameState, as_of: Option<&str>) -> Rating {
+    inflate_rating(state.rating, state.last_played_at.as_deref(), as_of)
+}
+
+fn inflate_leaderboard_row(row: &mut Value) {
+    let mu = row.get("mu").and_then(|v| v.as_f64()).unwrap_or(25.0);
+    let sigma = row.get("sigma").and_then(|v| v.as_f64()).unwrap_or(SIGMA);
+    let last = datetime_field(row, "last_played_at");
+    let inflated = inflate_rating(Rating::new(mu, sigma), last.as_deref(), None);
+    if let Some(obj) = row.as_object_mut() {
+        obj.insert("mu".into(), serde_json::json!(inflated.mu));
+        obj.insert("sigma".into(), serde_json::json!(inflated.sigma));
+        obj.insert("ordinal".into(), serde_json::json!(inflated.ordinal()));
+        obj.insert("rating".into(), serde_json::json!(inflated.display_rating()));
+        obj.insert("rd".into(), serde_json::json!(inflated.sigma));
+        if let Some(last) = last {
+            obj.insert("last_active".into(), Value::String(last));
+        }
     }
 }

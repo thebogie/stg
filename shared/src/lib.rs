@@ -75,7 +75,8 @@ pub use dto::{
     outcome::Outcome,
     player::{CreatePlayerRequest, LoginResponse, PlayerDto, PlayerProfileDto, StoredPlayer},
     ratings::{
-        PlayerRatingDto, PlayerRatingHistoryPointDto, RatingLeaderboardEntryDto, RatingScope,
+        PlayerRatingDto, PlayerRatingHistoryPointDto, RatingLeaderboardEntryDto, RatingPredictDto,
+        RatingPredictPlayerDto, RatingScope,
     },
     relations::{PlayedAtDto, PlayedWithDto, ResultedInDto},
     sell_listing::{

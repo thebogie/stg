@@ -123,7 +123,7 @@ pub fn leaderboards() -> Html {
                     <div class="flex items-center justify-between mb-4">
                         <div>
                             <h1 class="stg-heading">{"Leaderboards"}</h1>
-                            <p class="mt-1 text-muted">{"See top performers in the club."}</p>
+                            <p class="mt-1 text-muted">{"See top performers in the club. Skill Rating uses OpenSkill overall percentile."}</p>
                         </div>
                         <div class="text-sm font-semibold uppercase tracking-wide text-brass">{"Club ranks"}</div>
                     </div>
