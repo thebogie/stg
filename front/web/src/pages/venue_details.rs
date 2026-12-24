@@ -1,6 +1,7 @@
 use crate::api::contests::{search_contests, ContestSearchResponse};
 use crate::api::venues::{get_venue_by_id, update_venue};
 use crate::auth::AuthContext;
+use crate::components::clickable::on_activate_keydown;
 use crate::Route;
 use chrono::DateTime;
 use shared::dto::contest::{effective_duration_minutes, format_duration_minutes};
@@ -534,10 +535,23 @@ pub fn venue_details(props: &VenueDetailsProps) -> Html {
                                                 let nav_row = navigator.clone();
                                                 html! {
                                                     <tr
-                                                        class="hover:bg-gray-50 cursor-pointer"
-                                                        onclick={Callback::from(move |_| {
-                                                            nav_row.push(&Route::ContestDetails { contest_id: contest_id.clone() });
-                                                        })}
+                                                        class="hover:bg-gray-50 cursor-pointer clickable-row"
+                                                        tabindex="0"
+                                                        role="link"
+                                                        onclick={{
+                                                            let nav_row = nav_row.clone();
+                                                            let contest_id = contest_id.clone();
+                                                            Callback::from(move |_| {
+                                                                nav_row.push(&Route::ContestDetails { contest_id: contest_id.clone() });
+                                                            })
+                                                        }}
+                                                        onkeydown={{
+                                                            let nav_row = nav_row.clone();
+                                                            let contest_id = contest_id.clone();
+                                                            on_activate_keydown(Callback::from(move |_| {
+                                                                nav_row.push(&Route::ContestDetails { contest_id: contest_id.clone() });
+                                                            }))
+                                                        }}
                                                     >
                                                         <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{&contest.name}</td>
                                                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{format_time(&contest.start)}</td>

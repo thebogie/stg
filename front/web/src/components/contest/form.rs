@@ -48,6 +48,8 @@ pub struct ContestFormProps {
     pub submit_idle_label: Option<String>,
     #[prop_or(true)]
     pub preload_last_game: bool,
+    #[prop_or(true)]
+    pub suggest_last_table: bool,
     #[prop_or_default]
     pub hide_image: bool,
 }
@@ -678,9 +680,12 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
 
                 // Games Section
                 <div class="bg-white rounded-xl shadow-mobile-soft p-3 sm:p-6 border border-gray-100">
-                    <h3 class="text-base sm:text-xl font-semibold text-gray-900 mb-3 sm:mb-6 flex items-center gap-2">
+                    <h3 class="text-base sm:text-xl font-semibold text-gray-900 mb-1 flex items-center gap-2">
                         {"Games"}
                     </h3>
+                    <p class="mb-3 text-xs text-gray-500 sm:mb-4">
+                        {"The first game is the base game. Extra titles are treated as expansions."}
+                    </p>
                     <GameSelector
                         games={props.games.clone()}
                         on_games_change={props.on_games_change.clone()}
@@ -705,12 +710,16 @@ pub fn contest_form(props: &ContestFormProps) -> Html {
 
                 // Outcomes Section
                 <div class="bg-white rounded-xl shadow-mobile-soft p-3 sm:p-6 border border-gray-100">
-                    <h3 class="text-base sm:text-xl font-semibold text-gray-900 mb-3 sm:mb-6 flex items-center gap-2">
-                        {"Outcomes"}
+                    <h3 class="text-base sm:text-xl font-semibold text-gray-900 mb-1 flex items-center gap-2">
+                        {"Scoresheet"}
                     </h3>
+                    <p class="mb-3 text-xs text-gray-500 sm:mb-4">
+                        {"Add players in finishing order. Move a row if the order is wrong. Scores are optional."}
+                    </p>
                     <OutcomeSelector
                         on_outcomes_change={props.on_outcomes_change.clone()}
                         initial_outcomes={props.outcomes.clone()}
+                        suggest_last_table={props.suggest_last_table}
                     />
                     if outcomes_missing {
                         <p class="mt-2 text-sm text-red-600">

@@ -35,7 +35,7 @@ pub fn help() -> Html {
                     <section class="stg-card p-5 sm:p-6">
                         <h2 class="font-serif text-xl font-semibold text-ink mb-2">{"How do I record a contest?"}</h2>
                         <p class="text-muted mb-3">
-                            {"Use Record contest after the table is done. Add the venue, games, players, and finishing order. You can save a draft while you fill in the form."}
+                            {"Use Record contest after the table is done. Fill it like a scoresheet: venue, base game and expansions, then players in finishing order. Scores are optional. A draft is kept if you leave the form."}
                         </p>
                         <p class="text-muted">
                             {"Start contest is for the STG app at the table. The website is for recording the result afterward."}

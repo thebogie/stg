@@ -121,8 +121,10 @@ pub fn login_modal(props: &LoginModalProps) -> Html {
                 <div class="flex justify-between items-center p-6 border-b border-[#e4d9c5]">
                     <h2 class="font-serif text-2xl font-semibold text-ink">{"Log in"}</h2>
                     <button
-                        class="text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-full p-2 transition-colors duration-200"
+                        type="button"
+                        class="text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-full p-2 transition-colors duration-200 min-h-[44px] min-w-[44px]"
                         onclick={on_close_click}
+                        aria-label="Close login"
                     >
                         {"×"}
                     </button>

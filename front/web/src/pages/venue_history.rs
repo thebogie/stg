@@ -1,5 +1,6 @@
 use crate::api::utils::authenticated_get;
 use crate::auth::AuthContext;
+use crate::components::clickable::on_activate_keydown;
 use crate::Route;
 use serde_json::Value;
 use yew::prelude::*;
@@ -153,8 +154,15 @@ pub fn venue_history(props: &VenueHistoryProps) -> Html {
                                 let total_players = contest.get("total_players").and_then(|v| v.as_i64()).unwrap_or(0);
 
                                 html! {
-                                    <div class="p-4 bg-white rounded-md border border-gray-200 hover:shadow cursor-pointer"
-                                        onclick={let key = contest_key.to_string(); let nav = navigator.clone(); yew::Callback::from(move |_| nav.push(&Route::ContestDetails { contest_id: key.clone() }))}>
+                                    <div class="p-4 bg-white rounded-md border border-gray-200 hover:shadow cursor-pointer clickable-row"
+                                        tabindex="0"
+                                        role="link"
+                                        onclick={let key = contest_key.to_string(); let nav = navigator.clone(); yew::Callback::from(move |_| nav.push(&Route::ContestDetails { contest_id: key.clone() }))}
+                                        onkeydown={{
+                                            let key = contest_key.to_string();
+                                            let nav = navigator.clone();
+                                            on_activate_keydown(Callback::from(move |_| nav.push(&Route::ContestDetails { contest_id: key.clone() })))
+                                        }}>
                                         <div class="flex items-center justify-between mb-2">
                                             <div class="text-lg font-semibold text-gray-900">{contest_name}</div>
                                             <div class="text-sm text-gray-600">{format!("{} players", total_players)}</div>

@@ -5,6 +5,7 @@ use crate::api::games::{get_all_games, search_games};
 use crate::api::players::search_players;
 use crate::api::venues::get_all_venues;
 use crate::auth::AuthContext;
+use crate::components::clickable::on_activate_keydown;
 use crate::components::user_feedback::{ListSkeleton, LoadError};
 use crate::pages::contest::CONTEST_SUBMITTED_MODERATION_FLASH;
 use crate::Route;
@@ -851,7 +852,7 @@ pub fn contests(props: &ContestsProps) -> Html {
             chips.push(html!{
                 <span class="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-800 text-xs rounded-full">
                     {format!("Query: {}", search_state.query)}
-                    <button onclick={remove_query.reform(|_| ())} class="ml-1 text-gray-500 hover:text-gray-700">{"✕"}</button>
+                    <button type="button" onclick={remove_query.reform(|_| ())} class="ml-1 text-gray-500 hover:text-gray-700" aria-label="Remove query filter">{"✕"}</button>
                 </span>
             });
         }
@@ -859,7 +860,7 @@ pub fn contests(props: &ContestsProps) -> Html {
             chips.push(html!{
                 <span class="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-800 text-xs rounded-full">
                     {format!("Started from {}", search_state.start_from)}
-                    <button onclick={remove_start_from.reform(|_| ())} class="ml-1 text-gray-500 hover:text-gray-700">{"✕"}</button>
+                    <button type="button" onclick={remove_start_from.reform(|_| ())} class="ml-1 text-gray-500 hover:text-gray-700" aria-label="Remove start date filter">{"✕"}</button>
                 </span>
             });
         }
@@ -867,7 +868,7 @@ pub fn contests(props: &ContestsProps) -> Html {
             chips.push(html!{
                 <span class="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-800 text-xs rounded-full">
                     {format!("Started through {}", search_state.start_to)}
-                    <button onclick={remove_start_to.reform(|_| ())} class="ml-1 text-gray-500 hover:text-gray-700">{"✕"}</button>
+                    <button type="button" onclick={remove_start_to.reform(|_| ())} class="ml-1 text-gray-500 hover:text-gray-700" aria-label="Remove end date filter">{"✕"}</button>
                 </span>
             });
         }
@@ -880,7 +881,7 @@ pub fn contests(props: &ContestsProps) -> Html {
             chips.push(html!{
                 <span class="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-800 text-xs rounded-full">
                     {format!("Venue: {}", venue_name)}
-                    <button onclick={remove_venue.reform(|_| ())} class="ml-1 text-gray-500 hover:text-gray-700">{"✕"}</button>
+                    <button type="button" onclick={remove_venue.reform(|_| ())} class="ml-1 text-gray-500 hover:text-gray-700" aria-label="Remove venue filter">{"✕"}</button>
                 </span>
             });
         }
@@ -898,7 +899,7 @@ pub fn contests(props: &ContestsProps) -> Html {
             chips.push(html!{
                 <span class="inline-flex items-center gap-1 px-2 py-1 bg-blue-50 text-blue-800 text-xs rounded-full">
                     {format!("Game: {}", name)}
-                    <button onclick={remove_game_cb} class="ml-1">{"✕"}</button>
+                    <button type="button" onclick={remove_game_cb} class="ml-1" aria-label="Remove game filter">{"✕"}</button>
                 </span>
             });
         }
@@ -911,7 +912,7 @@ pub fn contests(props: &ContestsProps) -> Html {
             chips.push(html!{
                 <span class="inline-flex items-center gap-1 px-2 py-1 bg-purple-100 text-purple-800 text-xs rounded-full">
                     {format!("Player: {} ({})", p.handle, p.email)}
-                    <button onclick={remove_player_cb} class="ml-1 text-purple-500 hover:text-purple-700">{"✕"}</button>
+                    <button type="button" onclick={remove_player_cb} class="ml-1 text-purple-500 hover:text-purple-700" aria-label="Remove player filter">{"✕"}</button>
                 </span>
             });
         }
@@ -1169,7 +1170,7 @@ pub fn contests(props: &ContestsProps) -> Html {
                                             html!{
                                                 <span class="inline-flex items-center gap-1 px-2 py-1 bg-blue-50 text-blue-800 text-xs rounded-full">
                                                     {name}
-                                                    <button onclick={Callback::from(move |_| remove.emit(gid_clone.clone()))} class="ml-1">{"✕"}</button>
+                                                    <button type="button" onclick={Callback::from(move |_| remove.emit(gid_clone.clone()))} class="ml-1" aria-label="Remove selected game">{"✕"}</button>
                                                 </span>
                                             }
                                         })}
@@ -1210,7 +1211,7 @@ pub fn contests(props: &ContestsProps) -> Html {
                                             html!{
                                                 <span class="inline-flex items-center gap-1 px-2 py-1 bg-purple-50 text-purple-800 text-xs rounded-full">
                                                     {&p.handle}
-                                                    <button onclick={Callback::from(move |_| remove_player.emit(pid.clone()))} class="ml-1">{"✕"}</button>
+                                                    <button type="button" onclick={Callback::from(move |_| remove_player.emit(pid.clone()))} class="ml-1" aria-label="Remove selected player">{"✕"}</button>
                                                 </span>
                                             }
                                         })}
@@ -1317,10 +1318,23 @@ pub fn contests(props: &ContestsProps) -> Html {
                                             let detail_url = contest.image_detail_url.clone();
                                             html! {
                                                 <tr
-                                                    class="hover:bg-gray-50 cursor-pointer"
-                                                    onclick={Callback::from(move |_| {
-                                                        navigator.push(&Route::ContestDetails { contest_id: contest_key.clone() });
-                                                    })}
+                                                    class="hover:bg-gray-50 cursor-pointer clickable-row"
+                                                    tabindex="0"
+                                                    role="link"
+                                                    onclick={{
+                                                        let navigator = navigator.clone();
+                                                        let contest_key = contest_key.clone();
+                                                        Callback::from(move |_| {
+                                                            navigator.push(&Route::ContestDetails { contest_id: contest_key.clone() });
+                                                        })
+                                                    }}
+                                                    onkeydown={{
+                                                        let navigator = navigator.clone();
+                                                        let contest_key = contest_key.clone();
+                                                        on_activate_keydown(Callback::from(move |_| {
+                                                            navigator.push(&Route::ContestDetails { contest_id: contest_key.clone() });
+                                                        }))
+                                                    }}
                                                 >
                                                 <td
                                                     class="px-3 py-4 whitespace-nowrap"

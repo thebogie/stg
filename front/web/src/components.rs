@@ -17,6 +17,7 @@ pub mod contest {
 }
 pub mod chart_renderer;
 pub mod catalog;
+pub mod clickable;
 pub mod common;
 pub mod common_modal;
 pub mod common_toast;

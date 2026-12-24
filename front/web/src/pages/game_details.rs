@@ -2,6 +2,7 @@ use crate::api::contests::search_contests;
 use crate::api::contests::ContestSearchResponse;
 use crate::api::games::{find_similar_games, get_game_by_id, merge_games, update_game};
 use crate::auth::AuthContext;
+use crate::components::clickable::on_activate_keydown;
 use crate::Route;
 use shared::dto::contest::{effective_duration_minutes, format_duration_minutes};
 use shared::dto::game::GameDto;
@@ -612,10 +613,23 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
                                                     let navigator = navigator.clone();
                                                     html! {
                                                         <tr
-                                                            class="hover:bg-gray-50 cursor-pointer"
-                                                            onclick={Callback::from(move |_| {
-                                                                navigator.push(&Route::ContestDetails { contest_id: contest_id.clone() });
-                                                            })}
+                                                            class="hover:bg-gray-50 cursor-pointer clickable-row"
+                                                            tabindex="0"
+                                                            role="link"
+                                                            onclick={{
+                                                                let navigator = navigator.clone();
+                                                                let contest_id = contest_id.clone();
+                                                                Callback::from(move |_| {
+                                                                    navigator.push(&Route::ContestDetails { contest_id: contest_id.clone() });
+                                                                })
+                                                            }}
+                                                            onkeydown={{
+                                                                let navigator = navigator.clone();
+                                                                let contest_id = contest_id.clone();
+                                                                on_activate_keydown(Callback::from(move |_| {
+                                                                    navigator.push(&Route::ContestDetails { contest_id: contest_id.clone() });
+                                                                }))
+                                                            }}
                                                         >
                                                             <td class="px-6 py-4 whitespace-nowrap">
                                                                 <div class="text-sm font-medium text-gray-900">
@@ -741,11 +755,22 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
                                                     html! {
                                                         <div
                                                             class={if is_selected {
-                                                                "border-2 border-blue-500 bg-blue-50 rounded-lg p-4 cursor-pointer"
+                                                                "border-2 border-blue-500 bg-blue-50 rounded-lg p-4 cursor-pointer clickable-row"
                                                             } else {
-                                                                "border border-gray-200 rounded-lg p-4 cursor-pointer hover:bg-gray-50"
+                                                                "border border-gray-200 rounded-lg p-4 cursor-pointer hover:bg-gray-50 clickable-row"
                                                             }}
-                                                            onclick={Callback::from(move |_| value.emit(game_id.clone()))}
+                                                            tabindex="0"
+                                                            role="button"
+                                                            onclick={{
+                                                                let value = value.clone();
+                                                                let game_id = game_id.clone();
+                                                                Callback::from(move |_| value.emit(game_id.clone()))
+                                                            }}
+                                                            onkeydown={{
+                                                                let value = value.clone();
+                                                                let game_id = game_id.clone();
+                                                                on_activate_keydown(Callback::from(move |_| value.emit(game_id.clone())))
+                                                            }}
                                                         >
                                                             <div class="flex items-center justify-between">
                                                                 <div>

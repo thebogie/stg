@@ -1,3 +1,4 @@
+use crate::components::clickable::on_activate_keydown;
 use shared::dto::analytics::HeadToHeadRecordDto;
 use yew::prelude::*;
 
@@ -43,7 +44,11 @@ pub fn owned_tab(props: &OwnedTabProps) -> Html {
                                             let opp_handle = opponent.opponent_handle.clone();
                                             let opp_name = opponent.opponent_name.clone();
                                             html! {
-                                                <tr class="hover:bg-gray-50 cursor-pointer" onclick={let opponent_data = (opp_id.clone(), opp_handle.clone(), opp_name.clone()); let callback = props.on_open_contest_modal.clone(); yew::Callback::from(move |_| callback.emit(opponent_data.clone()))}>
+                                                <tr class="hover:bg-gray-50 cursor-pointer clickable-row" tabindex="0" role="button" onclick={let opponent_data = (opp_id.clone(), opp_handle.clone(), opp_name.clone()); let callback = props.on_open_contest_modal.clone(); yew::Callback::from(move |_| callback.emit(opponent_data.clone()))} onkeydown={{
+                                                    let opponent_data = (opp_id.clone(), opp_handle.clone(), opp_name.clone());
+                                                    let callback = props.on_open_contest_modal.clone();
+                                                    on_activate_keydown(Callback::from(move |_| callback.emit(opponent_data.clone())))
+                                                }}>
                                                     <td class="px-3 py-2 text-sm text-gray-900">{rank}</td>
                                                     <td class="px-3 py-2 text-sm text-gray-900">
                                                         <div>

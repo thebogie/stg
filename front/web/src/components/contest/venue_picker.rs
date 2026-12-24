@@ -272,8 +272,19 @@ pub fn venue_picker(props: &VenuePickerProps) -> Html {
 
                                 html! {
                                     <li
-                                        class={format!("px-3 py-3 sm:py-2 cursor-pointer transition-colors duration-150 active:bg-gray-100 {} {} {}", bg_class, text_class, border_class)}
-                                        onclick={on_click}
+                                        class={format!("px-3 py-3 sm:py-2 cursor-pointer transition-colors duration-150 active:bg-gray-100 clickable-row {} {} {}", bg_class, text_class, border_class)}
+                                        tabindex="0"
+                                        role="button"
+                                        onclick={on_click.clone()}
+                                        onkeydown={{
+                                            let on_click = on_click.clone();
+                                            Callback::from(move |e: KeyboardEvent| {
+                                                if e.key() == "Enter" || e.key() == " " {
+                                                    e.prevent_default();
+                                                    on_click.emit(MouseEvent::new("click").unwrap());
+                                                }
+                                            })
+                                        }}
                                     >
                                         <div class="flex flex-col gap-2 sm:gap-1">
                                             <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-2">

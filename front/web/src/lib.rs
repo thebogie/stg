@@ -125,8 +125,9 @@ fn app() -> Html {
                     <ProfileCacheProvider>
                         <BrowserRouter>
                             <div class="app-container">
+                                <a class="skip-link" href="#main-content">{"Skip to content"}</a>
                                 <Nav />
-                                <main class="flex-1">
+                                <main id="main-content" class="flex-1" tabindex="-1">
                                     <Switch<Route> render={switch} />
                                 </main>
                                 <Footer />

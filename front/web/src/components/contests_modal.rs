@@ -1,3 +1,4 @@
+use crate::components::clickable::on_activate_keydown;
 use crate::Route;
 use serde_json::Value;
 use yew::prelude::*;
@@ -150,8 +151,15 @@ pub fn contests_modal(props: &ContestsModalProps) -> Html {
 
                                                 html! {
                                                     <div
-                                                        class="p-3 bg-gray-50 rounded-lg hover:bg-gray-100 cursor-pointer border border-gray-200"
+                                                        class="p-3 bg-gray-50 rounded-lg hover:bg-gray-100 cursor-pointer border border-gray-200 clickable-row"
+                                                        tabindex="0"
+                                                        role="link"
                                                         onclick={let contest_key = contest_key.to_string(); let on_contest_click = on_contest_click.clone(); yew::Callback::from(move |_| on_contest_click.emit(contest_key.clone()))}
+                                                        onkeydown={{
+                                                            let contest_key = contest_key.to_string();
+                                                            let on_contest_click = on_contest_click.clone();
+                                                            on_activate_keydown(Callback::from(move |_| on_contest_click.emit(contest_key.clone())))
+                                                        }}
                                                     >
                                                         <div class="flex items-center justify-between">
                                                             <div class="flex-1">

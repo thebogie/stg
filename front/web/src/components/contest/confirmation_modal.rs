@@ -65,8 +65,9 @@ pub fn contest_confirmation_modal(props: &ContestConfirmationModalProps) -> Html
                     <h2 class="text-lg font-semibold text-gray-800 sm:text-xl">{"Review contest"}</h2>
                     <button
                         type="button"
-                        class="rounded-full p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700"
+                        class="rounded-full p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 min-h-[44px] min-w-[44px]"
                         onclick={on_cancel.clone()}
+                        aria-label="Close contest review"
                     >
                         {"×"}
                     </button>

@@ -1,5 +1,6 @@
 use crate::api::venues::browse_venues;
 use crate::components::catalog::{PaginationBar, CATALOG_PAGE_SIZE};
+use crate::components::clickable::on_activate_keydown;
 use crate::components::user_feedback::{ListSkeleton, LoadError};
 use crate::Route;
 use gloo_timers::callback::Timeout;
@@ -156,7 +157,7 @@ pub fn venues() -> Html {
                         <div class="mt-3 flex flex-wrap gap-2">
                             <span class="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-800 text-xs rounded-full">
                                 {format!("Query: {}", (*query).clone())}
-                                <button onclick={clear_filters.reform(|_| ())} class="ml-1 text-gray-500 hover:text-gray-700">{"✕"}</button>
+                                <button type="button" onclick={clear_filters.reform(|_| ())} class="ml-1 text-gray-500 hover:text-gray-700" aria-label="Clear venue search">{"✕"}</button>
                             </span>
                         </div>
                     }
@@ -193,10 +194,23 @@ pub fn venues() -> Html {
                                         let navigator = navigator.clone();
                                         html!{
                                             <tr
-                                                class="hover:bg-gray-50 cursor-pointer"
-                                                onclick={Callback::from(move |_| {
-                                                    navigator.push(&Route::VenueDetails { venue_id: venue_id.clone() });
-                                                })}
+                                                class="hover:bg-gray-50 cursor-pointer clickable-row"
+                                                tabindex="0"
+                                                role="link"
+                                                onclick={{
+                                                    let navigator = navigator.clone();
+                                                    let venue_id = venue_id.clone();
+                                                    Callback::from(move |_| {
+                                                        navigator.push(&Route::VenueDetails { venue_id: venue_id.clone() });
+                                                    })
+                                                }}
+                                                onkeydown={{
+                                                    let navigator = navigator.clone();
+                                                    let venue_id = venue_id.clone();
+                                                    on_activate_keydown(Callback::from(move |_| {
+                                                        navigator.push(&Route::VenueDetails { venue_id: venue_id.clone() });
+                                                    }))
+                                                }}
                                             >
                                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{&v.display_name}</td>
                                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{v.formatted_address.clone()}</td>

@@ -15,6 +15,7 @@ use shared::dto::contest::OutcomeDto;
 use shared::dto::game::GameDto;
 use shared::dto::venue::VenueDto;
 
+use crate::api::games::get_game_by_id;
 use crate::api::venues::get_venue_by_id;
 use gloo::console::log;
 use gloo_storage::{LocalStorage, SessionStorage, Storage};
@@ -26,6 +27,9 @@ pub const CONTEST_SUBMITTED_MODERATION_FLASH: &str = "stg_contest_submitted_mode
 
 /// Session key written by the live tracker before navigating to Record Contest.
 pub const TRACKER_SESSION_STORAGE_KEY: &str = "stg_tracker_session";
+
+/// Last table of players from a successfully recorded contest.
+pub const LAST_SELECTED_PLAYERS_KEY: &str = "last_selected_players";
 
 fn location_query_param(key: &str) -> Option<String> {
     let search = web_sys::window()?.location().search().ok()?;
@@ -216,9 +220,8 @@ pub fn contest() -> Html {
                 }
             };
 
-            // Try to load from localStorage, but always override the timezone with detected browser timezone
-            // AND clear any stale venue/games/outcomes data to ensure fresh lookups
-            // Initialize from localStorage, but always override times to current UTC defaults
+            // Restore a saved draft when recording a new contest. Edit/duplicate/tracker
+            // flows overwrite venue, games, and players after mount.
             let mut saved_state = LocalStorage::get::<ContestFormState>("contest_form_state")
                 .unwrap_or_else(|_| ContestFormState {
                     start: (now_utc - chrono::Duration::hours(1)),
@@ -246,13 +249,9 @@ pub fn contest() -> Html {
                 saved_state.timezone = browser_timezone;
             }
 
-            // Clear any stale venue/games/outcomes data to ensure fresh lookups
-            // This prevents using stale IDs from different environments
-            if saved_state.venue.is_some()
-                || !saved_state.games.is_empty()
-                || !saved_state.outcomes.is_empty()
-            {
-                log!("Clearing stale venue/games/outcomes data to ensure fresh lookups");
+            let skip_draft_entities = location_query_param("edit").is_some()
+                || location_query_param("from").is_some();
+            if skip_draft_entities {
                 saved_state.venue = None;
                 saved_state.games = vec![];
                 saved_state.outcomes = vec![];
@@ -262,27 +261,74 @@ pub fn contest() -> Html {
         })
     };
 
-    // Persist to localStorage on every change, but only save time/timezone data
-    // Don't persist venue/games/outcomes as they should always be fetched fresh
+    // Persist the in-progress scoresheet so a reload keeps venue, games, and players.
     {
         let reducer = reducer.clone();
         use_effect_with(reducer, move |reducer| {
             if location_query_param("edit").is_none() {
-                // Create a minimal state object with only time/timezone data
-                let minimal_state = ContestFormState {
-                    start: reducer.start,
-                    stop: reducer.stop,
-                    duration_minutes: reducer.duration_minutes,
-                    duration_overridden: reducer.duration_overridden,
-                    timezone: reducer.timezone.clone(),
-                    venue: None,      // Don't persist venue
-                    games: vec![],    // Don't persist games
-                    outcomes: vec![], // Don't persist outcomes
-                };
-                let _ = LocalStorage::set("contest_form_state", &minimal_state);
+                let _ = LocalStorage::set("contest_form_state", &**reducer);
             }
             || ()
         })
+    };
+
+    // Refresh restored draft venue and games so IDs stay valid after catalog changes.
+    {
+        let reducer = reducer.clone();
+        use_effect_with((), move |_| {
+            let skip_refresh = location_query_param("edit").is_some()
+                || location_query_param("from").is_some();
+            if !skip_refresh {
+                if let Some(venue) = (*reducer).venue.clone() {
+                    if venue.id.starts_with("venue/") {
+                        let reducer = reducer.clone();
+                        let venue_id = venue.id.clone();
+                        wasm_bindgen_futures::spawn_local(async move {
+                            match get_venue_by_id(&venue_id).await {
+                                Ok(fresh) => {
+                                    if (*reducer)
+                                        .venue
+                                        .as_ref()
+                                        .map(|current| current.id == venue_id)
+                                        .unwrap_or(false)
+                                    {
+                                        reducer.dispatch(ContestFormAction::SetVenue(Some(
+                                            fresh.clone(),
+                                        )));
+                                        reducer.dispatch(ContestFormAction::SetTimezone(
+                                            fresh.timezone,
+                                        ));
+                                    }
+                                }
+                                Err(e) => log!(format!("Failed to refresh draft venue: {}", e)),
+                            }
+                        });
+                    }
+                }
+
+                let draft_games = (*reducer).games.clone();
+                if !draft_games.is_empty() {
+                    let reducer = reducer.clone();
+                    wasm_bindgen_futures::spawn_local(async move {
+                        let mut refreshed = Vec::new();
+                        for game in draft_games {
+                            if game.id.starts_with("game/") {
+                                match get_game_by_id(&game.id).await {
+                                    Ok(fresh) => refreshed.push(fresh),
+                                    Err(_) => refreshed.push(game),
+                                }
+                            } else {
+                                refreshed.push(game);
+                            }
+                        }
+                        if (*reducer).games.len() == refreshed.len() {
+                            reducer.dispatch(ContestFormAction::SetGames(refreshed));
+                        }
+                    });
+                }
+            }
+            || ()
+        });
     };
 
     // Cleanup session flag on unmount
@@ -767,6 +813,20 @@ pub fn contest() -> Html {
                         return;
                     }
                     let image_upload = (*pending_image).clone();
+                    let last_players: Vec<OutcomeDto> = contest
+                        .outcomes
+                        .iter()
+                        .map(|o| OutcomeDto {
+                            player_id: o.player_id.clone(),
+                            place: String::new(),
+                            result: String::new(),
+                            score: String::new(),
+                            email: o.email.clone(),
+                            handle: o.handle.clone(),
+                        })
+                        .collect();
+                    let last_game_ids: Vec<String> =
+                        contest.games.iter().map(|g| g.id.clone()).collect();
                     match submit_contest(contest).await {
                         Ok(saved) => {
                             if let Some((bytes, mime)) = image_upload {
@@ -788,6 +848,10 @@ pub fn contest() -> Html {
                             image_preview_url.set(None);
                             image_error.set(None);
                             is_submitting.set(false);
+                            let _ = LocalStorage::set(LAST_SELECTED_PLAYERS_KEY, &last_players);
+                            if !last_game_ids.is_empty() {
+                                let _ = LocalStorage::set("last_selected_game_ids", &last_game_ids);
+                            }
                             dispatch.dispatch(ContestFormAction::Reset);
                             let _ = LocalStorage::delete("contest_form_state");
                             let _ = SessionStorage::set(CONTEST_SUBMITTED_MODERATION_FLASH, "1");
@@ -874,6 +938,7 @@ pub fn contest() -> Html {
                                 locked={*show_confirmation}
                                 submit_idle_label={if is_edit { Some("Save contest".to_string()) } else { None }}
                                 preload_last_game={!is_edit && location_query_param("from").is_none()}
+                                suggest_last_table={!is_edit && location_query_param("from").is_none()}
                                 hide_image={is_edit}
                             />
                             <ContestConfirmationModal

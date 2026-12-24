@@ -1,5 +1,6 @@
 use crate::api::games::browse_games;
 use crate::components::catalog::{PaginationBar, CATALOG_PAGE_SIZE};
+use crate::components::clickable::on_activate_keydown;
 use crate::components::user_feedback::{ListSkeleton, LoadError};
 use crate::Route;
 use gloo_timers::callback::Timeout;
@@ -237,10 +238,23 @@ pub fn games() -> Html {
                                             let navigator = navigator.clone();
                                             html! {
                                                 <tr
-                                                    class="hover:bg-gray-50 cursor-pointer"
-                                                    onclick={Callback::from(move |_| {
-                                                        navigator.push(&Route::GameDetails { game_id: game_id.clone() });
-                                                    })}
+                                                    class="hover:bg-gray-50 cursor-pointer clickable-row"
+                                                    tabindex="0"
+                                                    role="link"
+                                                    onclick={{
+                                                        let navigator = navigator.clone();
+                                                        let game_id = game_id.clone();
+                                                        Callback::from(move |_| {
+                                                            navigator.push(&Route::GameDetails { game_id: game_id.clone() });
+                                                        })
+                                                    }}
+                                                    onkeydown={{
+                                                        let navigator = navigator.clone();
+                                                        let game_id = game_id.clone();
+                                                        on_activate_keydown(Callback::from(move |_| {
+                                                            navigator.push(&Route::GameDetails { game_id: game_id.clone() });
+                                                        }))
+                                                    }}
                                                 >
                                                     <td class="px-6 py-4 whitespace-nowrap">
                                                         <div class="text-sm font-medium text-gray-900">

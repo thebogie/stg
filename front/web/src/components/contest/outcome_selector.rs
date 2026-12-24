@@ -1,5 +1,7 @@
 use crate::api::players;
 use crate::components::common::modal::Modal;
+use crate::pages::contest::LAST_SELECTED_PLAYERS_KEY;
+use gloo_storage::{LocalStorage, Storage};
 use regex;
 use shared::dto::contest::OutcomeDto;
 use shared::dto::player::PlayerDto;
@@ -12,6 +14,8 @@ pub struct OutcomeSelectorProps {
     pub on_outcomes_change: Callback<Vec<OutcomeDto>>,
     #[prop_or_default]
     pub initial_outcomes: Vec<OutcomeDto>,
+    #[prop_or(true)]
+    pub suggest_last_table: bool,
 }
 
 fn player_outcome_from_dto(outcome: &OutcomeDto) -> PlayerOutcome {
@@ -77,6 +81,24 @@ pub fn outcome_selector(props: &OutcomeSelectorProps) -> Html {
     let show_new_player_confirm = use_state(|| false);
     let pending_new_player = use_state(|| None::<PlayerDto>);
     let search_error = use_state(|| None::<String>);
+    let last_table = use_state(Vec::<OutcomeDto>::new);
+    let drag_index = use_state(|| None::<usize>);
+
+    {
+        let last_table = last_table.clone();
+        let suggest_last_table = props.suggest_last_table;
+        use_effect_with(suggest_last_table, move |suggest| {
+            if *suggest {
+                last_table.set(
+                    LocalStorage::get::<Vec<OutcomeDto>>(LAST_SELECTED_PLAYERS_KEY)
+                        .unwrap_or_default(),
+                );
+            } else {
+                last_table.set(Vec::new());
+            }
+            || ()
+        });
+    }
 
     // Keep stored results consistent (esp. row 0 = never "drop") so the <select> matches state.
     {
@@ -344,6 +366,56 @@ pub fn outcome_selector(props: &OutcomeSelectorProps) -> Html {
         })
     };
 
+    let on_move_row = {
+        let outcomes = outcomes.clone();
+        let reset_place_numbers = reset_place_numbers.clone();
+        Callback::from(move |(index, delta): (usize, i32)| {
+            let mut current = (*outcomes).clone();
+            let target = index as i32 + delta;
+            if target < 0 || target as usize >= current.len() {
+                return;
+            }
+            current.swap(index, target as usize);
+            reset_place_numbers.emit(current);
+        })
+    };
+
+    let on_add_last_table = {
+        let outcomes = outcomes.clone();
+        let last_table = last_table.clone();
+        let reset_place_numbers = reset_place_numbers.clone();
+        Callback::from(move |_| {
+            let mut current = (*outcomes).clone();
+            for player in (*last_table).iter() {
+                let already = current.iter().any(|o| {
+                    (!player.player_id.is_empty() && o.player_id == player.player_id)
+                        || (!player.email.is_empty()
+                            && o.email.to_lowercase() == player.email.to_lowercase())
+                });
+                if already {
+                    continue;
+                }
+                current.push(PlayerOutcome {
+                    player_id: player.player_id.clone(),
+                    handle: if player.handle.trim().is_empty() {
+                        player.email.clone()
+                    } else {
+                        player.handle.clone()
+                    },
+                    email: if player.email.trim().is_empty() {
+                        player.player_id.clone()
+                    } else {
+                        player.email.clone()
+                    },
+                    place: "1".to_string(),
+                    result: "won".to_string(),
+                    score: String::new(),
+                });
+            }
+            reset_place_numbers.emit(current);
+        })
+    };
+
     let on_remove_outcome = {
         let _props = props.clone();
         let outcomes = outcomes.clone();
@@ -453,13 +525,31 @@ pub fn outcome_selector(props: &OutcomeSelectorProps) -> Html {
     html! {
         <div class="w-full min-w-0 space-y-4">
             <div class="w-full min-w-0">
-                <label class="block text-sm font-medium text-gray-700 mb-2">
-                    {"Player Outcomes"}
-                </label>
+                if props.suggest_last_table && outcomes.is_empty() && !last_table.is_empty() {
+                    <div class="rounded-lg border border-[#e4d9c5] bg-paper p-3">
+                        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                                <p class="text-sm font-medium text-gray-800">{"Same table as last time"}</p>
+                                <p class="text-xs text-gray-600">
+                                    {last_table.iter().map(|p| {
+                                        if p.handle.trim().is_empty() { p.email.clone() } else { p.handle.clone() }
+                                    }).collect::<Vec<_>>().join(", ")}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onclick={on_add_last_table.clone()}
+                                class="btn-material-secondary w-full sm:w-auto min-h-[44px]"
+                            >
+                                {"Add last table"}
+                            </button>
+                        </div>
+                    </div>
+                }
 
                 <div class="w-full min-w-0 space-y-2">
                     <label class="block text-sm font-medium text-gray-700">
-                        {"Add Players"}
+                        {"Add players"}
                     </label>
                     <div class="relative w-full min-w-0">
                         <input
@@ -498,7 +588,18 @@ pub fn outcome_selector(props: &OutcomeSelectorProps) -> Html {
                                                 classes!("bg-green-50", "border-l-4", "border-green-400", "border-r", "border-green-200")
                                             }
                                         )}
-                                        onclick={on_click}
+                                        tabindex="0"
+                                        role="button"
+                                        onclick={on_click.clone()}
+                                        onkeydown={{
+                                            let on_click = on_click.clone();
+                                            Callback::from(move |e: KeyboardEvent| {
+                                                if e.key() == "Enter" || e.key() == " " {
+                                                    e.prevent_default();
+                                                    on_click.emit(MouseEvent::new("click").unwrap());
+                                                }
+                                            })
+                                        }}
                                     >
                                         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                                             <div class="min-w-0 flex-1">
@@ -565,9 +666,9 @@ pub fn outcome_selector(props: &OutcomeSelectorProps) -> Html {
             if !outcomes.is_empty() {
                 <div class="mt-6 w-full min-w-0 space-y-4">
                     <div>
-                        <h3 class="text-sm font-medium text-gray-700">{"Contest Participants"}</h3>
+                        <h3 class="text-sm font-medium text-gray-700">{"Finishing order"}</h3>
                         <p class="text-xs text-gray-500 mt-1">
-                            {"Optional score per player for this contest’s game (VP, points, etc.). Scores are not comparable across different games. Leave blank if unused."}
+                            {"Top row finished first. Use the arrows or drag a row to reorder. Score is optional and only meaningful for this game."}
                         </p>
                     </div>
                     <div class="space-y-3">
@@ -575,12 +676,49 @@ pub fn outcome_selector(props: &OutcomeSelectorProps) -> Html {
                             let player_id = outcome.player_id.clone();
                             let row_email = outcome.email.clone();
                             let is_new_player = !is_real_player_id(&player_id);
+                            let row_count = outcomes.len();
                             // Ensure the displayed default is deterministic for each row.
                             let current_result = normalize_outcome_result(row_index, &outcome.result);
                             let on_remove = {
                                 let on_remove_outcome = on_remove_outcome.clone();
                                 let row_email = row_email.clone();
                                 Callback::from(move |_| on_remove_outcome.emit(row_email.clone()))
+                            };
+                            let on_move_up = {
+                                let on_move_row = on_move_row.clone();
+                                Callback::from(move |_| on_move_row.emit((row_index, -1)))
+                            };
+                            let on_move_down = {
+                                let on_move_row = on_move_row.clone();
+                                Callback::from(move |_| on_move_row.emit((row_index, 1)))
+                            };
+                            let on_drag_start = {
+                                let drag_index = drag_index.clone();
+                                Callback::from(move |_e: DragEvent| {
+                                    drag_index.set(Some(row_index));
+                                })
+                            };
+                            let on_drag_over = Callback::from(|e: DragEvent| {
+                                e.prevent_default();
+                            });
+                            let on_drop = {
+                                let drag_index = drag_index.clone();
+                                let outcomes = outcomes.clone();
+                                let reset_place_numbers = reset_place_numbers.clone();
+                                Callback::from(move |e: DragEvent| {
+                                    e.prevent_default();
+                                    if let Some(from) = *drag_index {
+                                        if from != row_index {
+                                            let mut current = (*outcomes).clone();
+                                            if from < current.len() && row_index < current.len() {
+                                                let moved = current.remove(from);
+                                                current.insert(row_index, moved);
+                                                reset_place_numbers.emit(current);
+                                            }
+                                        }
+                                    }
+                                    drag_index.set(None);
+                                })
                             };
                             let on_place_change = {
                                 let on_place_change = on_place_change.clone();
@@ -601,6 +739,10 @@ pub fn outcome_selector(props: &OutcomeSelectorProps) -> Html {
                             html! {
                                 <div
                                 key={row_email.clone()}
+                                draggable="true"
+                                ondragstart={on_drag_start}
+                                ondragover={on_drag_over}
+                                ondrop={on_drop}
                                 class={classes!(
                                     "flex", "flex-col", "gap-3", "sm:flex-row", "sm:items-center", "sm:gap-4",
                                     "p-3", "rounded-md", "min-w-0",
@@ -610,8 +752,31 @@ pub fn outcome_selector(props: &OutcomeSelectorProps) -> Html {
                                         classes!("bg-green-50", "border", "border-green-200")
                                     }
                                 )}>
-                                    <div class="flex-1 min-w-0">
-                                        <div class="flex flex-wrap items-center gap-2">
+                                    <div class="flex items-start gap-3 flex-1 min-w-0">
+                                        <div class="flex flex-col gap-1">
+                                            <button
+                                                type="button"
+                                                class="min-h-[44px] min-w-[44px] rounded-md border border-gray-300 bg-white text-sm font-semibold text-gray-700 disabled:opacity-40"
+                                                onclick={on_move_up}
+                                                disabled={row_index == 0}
+                                                aria-label={format!("Move {} up", outcome.handle)}
+                                            >
+                                                {"↑"}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="min-h-[44px] min-w-[44px] rounded-md border border-gray-300 bg-white text-sm font-semibold text-gray-700 disabled:opacity-40"
+                                                onclick={on_move_down}
+                                                disabled={row_index + 1 == row_count}
+                                                aria-label={format!("Move {} down", outcome.handle)}
+                                            >
+                                                {"↓"}
+                                            </button>
+                                        </div>
+                                        <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-felt text-sm font-bold text-white">
+                                            {outcome.place.clone()}
+                                        </div>
+                                        <div class="flex flex-wrap items-center gap-2 min-w-0">
                                             <div class="min-w-0">
                                                 <div class={classes!(
                                                     "text-sm", "font-medium", "truncate",

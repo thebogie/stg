@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#16382c" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -18,22 +18,30 @@
     <meta property="og:type" content="website" />
     <meta property="og:title" content="STG – Smack Talk Gaming" />
     <meta property="og:description" content="Smack Talk Gaming (STG): record contests, browse history, and follow player ratings." />
-    <meta property="og:image" content="/public/og-image.png" />
+    <meta property="og:image" content="/og-image.png" />
     <meta property="og:url" content="/" />
 
     <!-- Twitter Cards -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="STG – Smack Talk Gaming" />
     <meta name="twitter:description" content="Smack Talk Gaming (STG): record contests, browse history, and follow player ratings." />
-    <meta name="twitter:image" content="/public/og-image.png" />
+    <meta name="twitter:image" content="/og-image.png" />
     
     <!-- Preconnect to external resources -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&family=Source+Serif+4:wght@600;700&display=swap" rel="stylesheet">
     
-    <!-- Favicon and app icons -->
+    <!-- Favicon and app icons. copy-file puts them at the site root for nginx and Trunk. -->
+    <link data-trunk rel="copy-file" href="public/favicon.svg" />
+    <link data-trunk rel="copy-file" href="public/manifest.json" />
+    <link data-trunk rel="copy-file" href="public/icon-192.png" />
+    <link data-trunk rel="copy-file" href="public/icon-512.png" />
+    <link data-trunk rel="copy-file" href="public/apple-touch-icon.png" />
+    <link data-trunk rel="copy-file" href="public/og-image.png" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
     
     <!-- Styles -->

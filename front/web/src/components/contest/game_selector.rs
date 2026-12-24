@@ -95,7 +95,7 @@ pub fn game_selector(props: &GameSelectorProps) -> Html {
     {
         let props = props.clone();
         use_effect_with(props.preload_last, move |preload| {
-            if *preload {
+            if *preload && props.games.is_empty() {
                 if let Ok(stored) = LocalStorage::get::<Vec<String>>("last_selected_game_ids") {
                     if !stored.is_empty() {
                         // Fetch each game by id via /api/games/{id}
@@ -303,7 +303,18 @@ pub fn game_selector(props: &GameSelectorProps) -> Html {
                                 html! {
                                     <li
                                         class="list-item-material cursor-pointer py-3 px-3 transition-colors hover:bg-gray-50 active:bg-gray-100"
-                                        onclick={on_click}
+                                        tabindex="0"
+                                        role="button"
+                                        onclick={on_click.clone()}
+                                        onkeydown={{
+                                            let on_click = on_click.clone();
+                                            Callback::from(move |e: KeyboardEvent| {
+                                                if e.key() == "Enter" || e.key() == " " {
+                                                    e.prevent_default();
+                                                    on_click.emit(MouseEvent::new("click").unwrap());
+                                                }
+                                            })
+                                        }}
                                     >
                                         <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                                             <div class="flex min-w-0 flex-1 gap-2">
@@ -352,25 +363,41 @@ pub fn game_selector(props: &GameSelectorProps) -> Html {
             if !props.games.is_empty() {
                 <div class="space-y-2">
                     <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                        <h3 class="text-sm font-medium text-gray-700">{"Selected Games"}</h3>
-                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
-                            <span class="flex items-center space-x-1">
-                                <span class="w-2 h-2 bg-blue-100 rounded-full"></span>
-                                <span>{"DB: "}{props.games.iter().filter(|g| g.id.starts_with("game/")).count()}</span>
-                            </span>
-                            <span class="flex items-center space-x-1">
-                                <span class="w-2 h-2 bg-orange-100 rounded-full"></span>
-                                <span>{"BGG: "}{props.games.iter().filter(|g| g.id.starts_with("bgg_")).count()}</span>
-                            </span>
-                        </div>
+                        <h3 class="text-sm font-medium text-gray-700">{"Selected games"}</h3>
+                        <p class="text-xs text-gray-500">
+                            {"First game is the base. Later games are expansions."}
+                        </p>
                     </div>
                     <div class="space-y-2">
-                        {props.games.iter().map(|game| {
+                        {props.games.iter().enumerate().map(|(index, game)| {
                             let game_id = game.id.clone();
                             let on_remove = {
                                 let on_game_remove = on_game_remove.clone();
                                 let game_id = game_id.clone();
                                 Callback::from(move |_| on_game_remove.emit(game_id.clone()))
+                            };
+                            let on_make_base = {
+                                let props = props.clone();
+                                let game_id = game_id.clone();
+                                Callback::from(move |_| {
+                                    let mut games = props.games.clone();
+                                    if let Some(pos) = games.iter().position(|g| g.id == game_id) {
+                                        let chosen = games.remove(pos);
+                                        games.insert(0, chosen);
+                                        let _ = LocalStorage::set(
+                                            "last_selected_game_ids",
+                                            games.iter().map(|g| g.id.clone()).collect::<Vec<_>>(),
+                                        );
+                                        props.on_games_change.emit(games);
+                                    }
+                                })
+                            };
+                            let is_base = index == 0;
+                            let role_label = if is_base { "Base game" } else { "Expansion" };
+                            let role_class = if is_base {
+                                "bg-felt-100 text-felt-800 border-felt-200"
+                            } else {
+                                "bg-brass-50 text-brass-700 border-brass-100"
                             };
 
                             // Determine source and styling with enhanced visual treatment
@@ -387,8 +414,11 @@ pub fn game_selector(props: &GameSelectorProps) -> Html {
                                         <div class="flex items-start space-x-3 flex-1">
                                             <span class="text-lg">{source_icon}</span>
                                             <div class="flex-1 min-w-0">
-                                                <div class="flex items-center space-x-2">
+                                                <div class="flex flex-wrap items-center gap-2">
                                                     <span class="font-medium text-gray-900">{&game.name}</span>
+                                                    <span class={format!("text-xs px-2 py-0.5 rounded-full font-medium border {}", role_class)}>
+                                                        {role_label}
+                                                    </span>
                                                     if let Some(year) = game.year_published {
                                                         <span class="text-gray-500 text-xs bg-gray-100 px-1.5 py-0.5 rounded">
                                                             {year}
@@ -411,11 +441,21 @@ pub fn game_selector(props: &GameSelectorProps) -> Html {
                                             <span class={format!("text-xs px-2 py-1 rounded-full font-medium border {}", source_class)}>
                                                 {source_text}
                                             </span>
+                                            if !is_base {
+                                                <button
+                                                    type="button"
+                                                    class="text-xs font-medium text-felt-700 hover:text-felt-900 min-h-[44px] px-2"
+                                                    onclick={on_make_base}
+                                                >
+                                                    {"Make base"}
+                                                </button>
+                                            }
                                             <button
                                                 type="button"
-                                                class="text-gray-400 hover:text-red-500 transition-colors duration-150 p-1 rounded hover:bg-red-50"
+                                                class="text-gray-400 hover:text-red-500 transition-colors duration-150 p-1 rounded hover:bg-red-50 min-h-[44px] min-w-[44px]"
                                                 onclick={on_remove}
                                                 title="Remove game"
+                                                aria-label={format!("Remove {}", game.name)}
                                             >
                                                 <span class="sr-only">{"Remove"}</span>
                                                 {"×"}

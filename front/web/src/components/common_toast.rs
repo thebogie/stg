@@ -198,8 +198,10 @@ fn toast_item(props: &ToastItemProps) -> Html {
                 </div>
                 <div class="flex-shrink-0 ml-3">
                     <button
+                        type="button"
                         onclick={on_close}
-                        class="text-white hover:text-gray-200 focus:outline-none focus:text-gray-200 transition-colors duration-200"
+                        class="text-white hover:text-gray-200 focus:outline-none focus:text-gray-200 transition-colors duration-200 min-h-[44px] min-w-[44px]"
+                        aria-label="Dismiss notification"
                     >
                         <span class="text-lg">{"×"}</span>
                     </button>
