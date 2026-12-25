@@ -28,6 +28,8 @@ test.describe('Public Home, Help, and navigation', () => {
     });
     await expect(page.getByRole('heading', { name: /contest moderation/i })).toBeVisible();
     await expect(page.getByText(/community moderation/i).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: /how do ratings work/i })).toBeVisible();
+    await expect(page.getByText(/each base game has its own openskill rating/i)).toBeVisible();
   });
 
   test('guest nav and footer show public links only', async ({ page }) => {

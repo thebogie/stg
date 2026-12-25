@@ -5,7 +5,8 @@ use crate::surreal_helpers::{
     record_id_from_field, record_id_from_row, record_id_to_key, select_one_by_record_id_scoped,
 };
 use crate::third_party::BGGService;
-use shared::dto::game::GameDto;
+use shared::dto::contest::effective_duration_minutes;
+use shared::dto::game::{GameDto, GamePlayFactsDto};
 use shared::models::game::Game;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -100,6 +101,46 @@ pub trait GameRepository: Send + Sync {
     async fn find_duplicates(&self, game_id: &str) -> Result<Vec<Game>, String>;
     /// Move contest links from `source_id` onto `target_id`, then delete the source game.
     async fn merge_into(&self, source_id: &str, target_id: &str) -> Result<Game, String>;
+    /// Published player count and play time, plus average duration from approved club contests.
+    async fn play_facts(&self, id: &str) -> Result<GamePlayFactsDto, String>;
+}
+
+fn json_opt_i32(v: &serde_json::Value, key: &str) -> Option<i32> {
+    v.get(key).and_then(|n| {
+        n.as_i64()
+            .or_else(|| n.as_u64().map(|u| u as i64))
+            .and_then(|n| i32::try_from(n).ok())
+            .filter(|n| *n > 0)
+    })
+}
+
+fn contest_minutes_from_row(row: &serde_json::Value) -> Option<i32> {
+    let stored = json_opt_i32(row, "duration_minutes");
+    let start = row
+        .get("start")
+        .and_then(|v| v.as_str())
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
+    let stop = row
+        .get("stop")
+        .and_then(|v| v.as_str())
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
+    let mins = match (start, stop) {
+        (Some(start), Some(stop)) => effective_duration_minutes(stored, start, stop),
+        _ => stored.unwrap_or(0),
+    };
+    (mins > 0).then_some(mins)
+}
+
+fn play_facts_from_row(row: &serde_json::Value) -> GamePlayFactsDto {
+    GamePlayFactsDto {
+        min_players: json_opt_i32(row, "min_players"),
+        max_players: json_opt_i32(row, "max_players"),
+        min_play_minutes: json_opt_i32(row, "min_play_minutes"),
+        max_play_minutes: json_opt_i32(row, "max_play_minutes"),
+        club_contest_count: 0,
+        club_avg_duration_minutes: None,
+        club_avg_players: None,
+    }
 }
 
 impl GameRepositoryImpl {
@@ -945,5 +986,185 @@ impl GameRepository for GameRepositoryImpl {
         self.find_by_id(&target.id)
             .await
             .ok_or_else(|| "Target game not found after merge".to_string())
+    }
+
+    async fn play_facts(&self, id: &str) -> Result<GamePlayFactsDto, String> {
+        GameRepositoryImpl::play_facts(self, id).await
+    }
+}
+
+impl GameRepositoryImpl {
+    async fn load_game_play_row(&self, key: &str) -> Result<Option<serde_json::Value>, String> {
+        self.ensure_scope().await;
+        let sql = if uuid::Uuid::parse_str(key).is_ok() {
+            "SELECT bgg_id, min_players, max_players, min_play_minutes, max_play_minutes, play_facts_fetched_at FROM type::record('game', type::uuid($key))"
+        } else {
+            "SELECT bgg_id, min_players, max_players, min_play_minutes, max_play_minutes, play_facts_fetched_at FROM type::record('game', $key)"
+        };
+        let mut res = self
+            .db
+            .query(sql)
+            .bind(("key", key.to_string()))
+            .await
+            .map_err(|e| format!("Failed to load game play facts: {}", e))?;
+        let rows: Vec<serde_json::Value> = res.take(0).unwrap_or_default();
+        if rows.is_empty() && uuid::Uuid::parse_str(key).is_ok() {
+            let mut fallback = self
+                .db
+                .query("SELECT bgg_id, min_players, max_players, min_play_minutes, max_play_minutes, play_facts_fetched_at FROM type::record('game', $key)")
+                .bind(("key", key.to_string()))
+                .await
+                .map_err(|e| format!("Failed to load game play facts: {}", e))?;
+            let fallback_rows: Vec<serde_json::Value> = fallback.take(0).unwrap_or_default();
+            return Ok(fallback_rows.into_iter().next());
+        }
+        Ok(rows.into_iter().next())
+    }
+
+    async fn store_bgg_play_facts(
+        &self,
+        key: &str,
+        facts: &crate::third_party::bgg::games::BggPlayFacts,
+    ) -> Result<(), String> {
+        let mut doc = serde_json::Map::new();
+        if let Some(v) = facts.min_players {
+            doc.insert("min_players".to_string(), serde_json::Value::from(v));
+        }
+        if let Some(v) = facts.max_players {
+            doc.insert("max_players".to_string(), serde_json::Value::from(v));
+        }
+        if let Some(v) = facts.min_play_minutes {
+            doc.insert("min_play_minutes".to_string(), serde_json::Value::from(v));
+        }
+        if let Some(v) = facts.max_play_minutes {
+            doc.insert("max_play_minutes".to_string(), serde_json::Value::from(v));
+        }
+        self.update_game_doc_by_key(key, &serde_json::Value::Object(doc))
+            .await?;
+        self.ensure_scope().await;
+        let sql = if uuid::Uuid::parse_str(key).is_ok() {
+            "UPDATE type::record('game', type::uuid($key)) SET play_facts_fetched_at = time::now()"
+        } else {
+            "UPDATE type::record('game', $key) SET play_facts_fetched_at = time::now()"
+        };
+        self.db
+            .query(sql)
+            .bind(("key", key.to_string()))
+            .await
+            .map_err(|e| format!("Failed to mark play facts fetched: {}", e))?;
+        if uuid::Uuid::parse_str(key).is_ok() {
+            let _ = self
+                .db
+                .query("UPDATE type::record('game', $key) SET play_facts_fetched_at = time::now()")
+                .bind(("key", key.to_string()))
+                .await;
+        }
+        Ok(())
+    }
+
+    async fn club_duration_for_game(
+        &self,
+        key: &str,
+    ) -> Result<(u32, Option<i32>, Option<f64>), String> {
+        self.ensure_scope().await;
+        let sql = if uuid::Uuid::parse_str(key).is_ok() {
+            "SELECT id, duration_minutes, start, stop FROM contest WHERE id IN (SELECT VALUE `in` FROM played_with WHERE `out` = type::record('game', type::uuid($key)) OR `out` = type::record('game', $key)) AND (moderation_status = 'approved' OR moderation_status = NONE)"
+        } else {
+            "SELECT id, duration_minutes, start, stop FROM contest WHERE id IN (SELECT VALUE `in` FROM played_with WHERE `out` = type::record('game', $key)) AND (moderation_status = 'approved' OR moderation_status = NONE)"
+        };
+        let mut res = self
+            .db
+            .query(sql)
+            .bind(("key", key.to_string()))
+            .await
+            .map_err(|e| format!("Failed to load club duration: {}", e))?;
+        let rows: Vec<serde_json::Value> = res.take(0).unwrap_or_default();
+        let durations: Vec<i32> = rows.iter().filter_map(contest_minutes_from_row).collect();
+        let count = durations.len() as u32;
+        let avg = if durations.is_empty() {
+            None
+        } else {
+            let sum: i64 = durations.iter().map(|n| *n as i64).sum();
+            Some(((sum as f64) / (durations.len() as f64)).round() as i32)
+        };
+
+        let contest_ids: Vec<surrealdb::types::RecordId> = rows
+            .iter()
+            .filter_map(|row| {
+                crate::surreal_helpers::record_id_from_row(row, Some("contest")).map(|id| {
+                    let key = record_id_to_key(&id, "contest");
+                    surrealdb::types::RecordId::new("contest", key.as_str())
+                })
+            })
+            .collect();
+        let avg_players = if contest_ids.is_empty() {
+            None
+        } else {
+            let mut player_res = self
+                .db
+                .query("SELECT `in` AS contest_id, count() AS n FROM resulted_in WHERE `in` IN $ids GROUP BY `in`")
+                .bind(("ids", contest_ids))
+                .await
+                .map_err(|e| format!("Failed to load club table size: {}", e))?;
+            let player_rows: Vec<serde_json::Value> = player_res.take(0).unwrap_or_default();
+            let sizes: Vec<f64> = player_rows
+                .iter()
+                .filter_map(|row| {
+                    row.get("n")
+                        .and_then(|v| v.as_f64().or_else(|| v.as_i64().map(|n| n as f64)))
+                        .filter(|n| *n > 0.0)
+                })
+                .collect();
+            if sizes.is_empty() {
+                None
+            } else {
+                Some(sizes.iter().sum::<f64>() / sizes.len() as f64)
+            }
+        };
+        Ok((count, avg, avg_players))
+    }
+
+    pub async fn play_facts(&self, id: &str) -> Result<GamePlayFactsDto, String> {
+        let game = self
+            .find_by_id(id)
+            .await
+            .ok_or_else(|| "Game not found".to_string())?;
+        let key = record_id_to_key(&game.id, "game");
+        let row = self.load_game_play_row(&key).await?;
+        let mut facts = row.as_ref().map(play_facts_from_row).unwrap_or_default();
+
+        let already_fetched = row
+            .as_ref()
+            .and_then(|row| row.get("play_facts_fetched_at"))
+            .is_some_and(|v| !v.is_null());
+        let missing_published = facts.min_players.is_none()
+            && facts.max_players.is_none()
+            && facts.min_play_minutes.is_none()
+            && facts.max_play_minutes.is_none();
+
+        if missing_published && !already_fetched {
+            if let (Some(bgg_id), Some(bgg)) = (game.bgg_id, self.bgg_service.as_ref()) {
+                match bgg.fetch_play_facts(bgg_id).await {
+                    Ok(published) => {
+                        if let Err(e) = self.store_bgg_play_facts(&key, &published).await {
+                            log::warn!("Failed to cache BGG play facts for {}: {}", game.id, e);
+                        }
+                        facts.min_players = published.min_players;
+                        facts.max_players = published.max_players;
+                        facts.min_play_minutes = published.min_play_minutes;
+                        facts.max_play_minutes = published.max_play_minutes;
+                    }
+                    Err(e) => {
+                        log::warn!("BGG play facts unavailable for {} ({}): {}", game.name, bgg_id, e);
+                    }
+                }
+            }
+        }
+
+        let (count, avg, avg_players) = self.club_duration_for_game(&key).await?;
+        facts.club_contest_count = count;
+        facts.club_avg_duration_minutes = avg;
+        facts.club_avg_players = avg_players;
+        Ok(facts)
     }
 }

@@ -1,11 +1,13 @@
 use crate::api::contests::search_contests;
 use crate::api::contests::ContestSearchResponse;
-use crate::api::games::{find_similar_games, get_game_by_id, merge_games, update_game};
+use crate::api::games::{
+    find_similar_games, get_game_by_id, get_game_play_facts, merge_games, update_game,
+};
 use crate::auth::AuthContext;
 use crate::components::clickable::on_activate_keydown;
 use crate::Route;
 use shared::dto::contest::{effective_duration_minutes, format_duration_minutes};
-use shared::dto::game::GameDto;
+use shared::dto::game::{GameDto, GamePlayFactsDto};
 use wasm_bindgen_futures::spawn_local;
 use yew::prelude::*;
 use yew_router::prelude::*;
@@ -15,6 +17,47 @@ pub struct GameDetailsProps {
     pub game_id: String,
 }
 
+fn format_player_count(min: Option<i32>, max: Option<i32>, club_avg: Option<f64>) -> String {
+    match (min, max) {
+        (Some(min), Some(max)) if min == max => format!("{min} players"),
+        (Some(min), Some(max)) => format!("{min}–{max} players"),
+        (Some(min), None) => format!("{min}+ players"),
+        (None, Some(max)) => format!("Up to {max} players"),
+        (None, None) => club_avg
+            .map(|n| format!("Usually {:.0} at the club", n))
+            .unwrap_or_else(|| "Not on file".to_string()),
+    }
+}
+
+fn format_play_time(min: Option<i32>, max: Option<i32>) -> String {
+    match (min, max) {
+        (Some(min), Some(max)) if min == max => format_duration_minutes(min),
+        (Some(min), Some(max)) => format!(
+            "{}–{}",
+            format_duration_minutes(min),
+            format_duration_minutes(max)
+        ),
+        (Some(min), None) => format!("{}+", format_duration_minutes(min)),
+        (None, Some(max)) => format!("Up to {}", format_duration_minutes(max)),
+        (None, None) => "Not on file".to_string(),
+    }
+}
+
+fn format_club_duration(avg: Option<i32>, count: u32) -> String {
+    match (avg, count) {
+        (Some(avg), n) if n > 0 => format!("Usually {}", format_duration_minutes(avg)),
+        _ => "No approved contests yet".to_string(),
+    }
+}
+
+fn format_club_duration_note(count: u32) -> String {
+    match count {
+        0 => "Club duration appears after approved contests.".to_string(),
+        1 => "From 1 approved contest.".to_string(),
+        n => format!("From {n} approved contests."),
+    }
+}
+
 #[function_component(GameDetails)]
 pub fn game_details(props: &GameDetailsProps) -> Html {
     let auth_context = use_context::<AuthContext>().expect("AuthContext not found");
@@ -22,6 +65,7 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
 
     // State
     let game = use_state(|| None::<GameDto>);
+    let play_facts = use_state(|| None::<GamePlayFactsDto>);
     let contests = use_state(|| None::<ContestSearchResponse>);
     let loading = use_state(|| true);
     let error = use_state(|| None::<String>);
@@ -299,6 +343,26 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
         });
     }
 
+    // Load published table facts and club duration
+    {
+        let game_id = props.game_id.clone();
+        let play_facts = play_facts.clone();
+
+        use_effect_with((), move |_| {
+            let game_id = game_id.clone();
+            let play_facts = play_facts.clone();
+
+            spawn_local(async move {
+                match get_game_play_facts(&game_id).await {
+                    Ok(facts) => play_facts.set(Some(facts)),
+                    Err(e) => {
+                        log::error!("Failed to load play facts for game {}: {}", game_id, e);
+                    }
+                }
+            });
+        });
+    }
+
     // Load contests for this game
     {
         let game_id = props.game_id.clone();
@@ -518,6 +582,38 @@ pub fn game_details(props: &GameDetailsProps) -> Html {
                                         {if *saving { "Saving..." } else { "Save Changes" }}
                                     </button>
                                 </div>
+                            }
+                        </div>
+
+                        // Table facts
+                        <div class="bg-white shadow rounded-lg p-6">
+                            <h2 class="text-lg font-medium text-gray-900 mb-4">{"At the table"}</h2>
+                            if let Some(facts) = &*play_facts {
+                                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                    <div>
+                                        <div class="text-sm text-gray-500">{"Players"}</div>
+                                        <div class="text-lg font-semibold text-gray-900">
+                                            {format_player_count(facts.min_players, facts.max_players, facts.club_avg_players)}
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div class="text-sm text-gray-500">{"Play time"}</div>
+                                        <div class="text-lg font-semibold text-gray-900">
+                                            {format_play_time(facts.min_play_minutes, facts.max_play_minutes)}
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div class="text-sm text-gray-500">{"Club duration"}</div>
+                                        <div class="text-lg font-semibold text-gray-900">
+                                            {format_club_duration(facts.club_avg_duration_minutes, facts.club_contest_count)}
+                                        </div>
+                                        <div class="text-sm text-gray-500 mt-1">
+                                            {format_club_duration_note(facts.club_contest_count)}
+                                        </div>
+                                    </div>
+                                </div>
+                            } else {
+                                <p class="text-sm text-gray-500">{"Loading table facts..."}</p>
                             }
                         </div>
 

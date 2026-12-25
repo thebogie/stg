@@ -131,6 +131,16 @@ mod game_controller_tests {
                 .collect())
         }
 
+        async fn play_facts(
+            &self,
+            id: &str,
+        ) -> Result<shared::dto::game::GamePlayFactsDto, String> {
+            self.find_by_id(id)
+                .await
+                .ok_or_else(|| "Game not found".to_string())?;
+            Ok(shared::dto::game::GamePlayFactsDto::default())
+        }
+
         async fn merge_into(&self, source_id: &str, target_id: &str) -> Result<Game, String> {
             if source_id == target_id {
                 return Err("Cannot merge a game into itself".to_string());

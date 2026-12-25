@@ -27,6 +27,11 @@ DEFINE FIELD IF NOT EXISTS bgg_id ON game TYPE option<int>;
 DEFINE FIELD IF NOT EXISTS description ON game TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS source ON game TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS createdAt ON game TYPE option<datetime>;
+DEFINE FIELD IF NOT EXISTS min_players ON game TYPE option<int>;
+DEFINE FIELD IF NOT EXISTS max_players ON game TYPE option<int>;
+DEFINE FIELD IF NOT EXISTS min_play_minutes ON game TYPE option<int>;
+DEFINE FIELD IF NOT EXISTS max_play_minutes ON game TYPE option<int>;
+DEFINE FIELD IF NOT EXISTS play_facts_fetched_at ON game TYPE option<datetime>;
 
 DEFINE TABLE IF NOT EXISTS bgg_catalog SCHEMAFULL;
 DEFINE FIELD IF NOT EXISTS bgg_id ON bgg_catalog TYPE int;

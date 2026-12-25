@@ -13,3 +13,5 @@ Example:
 
 `20260321T210000_bgg_catalog.surql` — defines `bgg_catalog` for BGG ranks CSV import (`import_bgg_catalog` binary).
 
+`20261224T170000_game_play_facts.surql` — caches BGG player count and play time on `game` for game pages.
+

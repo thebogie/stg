@@ -48,6 +48,34 @@ where
     }
 }
 
+pub async fn get_game_play_facts_handler_impl<R>(
+    path: web::Path<String>,
+    repo: web::Data<R>,
+) -> impl Responder
+where
+    R: GameRepository + Clone + 'static,
+{
+    let usecase = GameUseCaseImpl {
+        repo: repo.get_ref().clone(),
+    };
+    let param = path.into_inner();
+    let id = canonical_id_from_http_path_param("game", &param);
+    match usecase.play_facts(&id).await {
+        Ok(facts) => HttpResponse::Ok().json(facts),
+        Err(e) if e.contains("not found") => json_error(actix_web::http::StatusCode::NOT_FOUND, e),
+        Err(e) => json_error(actix_web::http::StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+/// Published player count, play time, and club duration. Path is `/api/games/play/{id}`.
+#[get("/play/{id}")]
+pub async fn get_game_play_facts_handler(
+    path: web::Path<String>,
+    repo: web::Data<GameRepositoryImpl>,
+) -> impl Responder {
+    get_game_play_facts_handler_impl::<GameRepositoryImpl>(path, repo).await
+}
+
 /// Path segment = **raw record key** (UUID) or legacy `game/<key>` in one segment; JSON uses `game/<key>` (`_id`).
 #[get("/{id}")]
 pub async fn get_game_handler(

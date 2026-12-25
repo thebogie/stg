@@ -33,6 +33,25 @@ pub struct GameDto {
     pub source: GameSource,
 }
 
+/// Table facts for a game page: published player count and play time, plus club duration.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct GamePlayFactsDto {
+    #[serde(default)]
+    pub min_players: Option<i32>,
+    #[serde(default)]
+    pub max_players: Option<i32>,
+    #[serde(default)]
+    pub min_play_minutes: Option<i32>,
+    #[serde(default)]
+    pub max_play_minutes: Option<i32>,
+    #[serde(default)]
+    pub club_contest_count: u32,
+    #[serde(default)]
+    pub club_avg_duration_minutes: Option<i32>,
+    #[serde(default)]
+    pub club_avg_players: Option<f64>,
+}
+
 /// Admin request to merge one catalog game into another.
 #[derive(Debug, Clone, Serialize, Deserialize, Validate, PartialEq)]
 pub struct MergeGamesRequest {

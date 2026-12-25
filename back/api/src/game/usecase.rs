@@ -1,5 +1,5 @@
 use crate::game::repository::GameRepository;
-use shared::dto::game::GameDto;
+use shared::dto::game::{GameDto, GamePlayFactsDto};
 use shared::models::game::Game;
 use validator::Validate;
 
@@ -25,6 +25,7 @@ pub trait GameUseCase: Send + Sync {
     async fn delete_game(&self, id: &str) -> Result<(), String>;
     async fn find_duplicate_games(&self, game_id: &str) -> Result<Vec<Game>, String>;
     async fn merge_games(&self, source_id: &str, target_id: &str) -> Result<Game, String>;
+    async fn play_facts(&self, id: &str) -> Result<GamePlayFactsDto, String>;
 }
 
 pub struct GameUseCaseImpl<R: GameRepository> {
@@ -126,5 +127,9 @@ impl<R: GameRepository> GameUseCase for GameUseCaseImpl<R> {
 
     async fn get_popular_games(&self, limit: i32) -> Result<Vec<serde_json::Value>, String> {
         self.repo.get_popular_games(limit).await
+    }
+
+    async fn play_facts(&self, id: &str) -> Result<GamePlayFactsDto, String> {
+        self.repo.play_facts(id).await
     }
 }

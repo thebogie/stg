@@ -398,6 +398,7 @@ async fn main() -> std::io::Result<()> {
                     .service(backend::game::controller::search_games_handler)
                     .service(backend::game::controller::search_games_db_handler)
                     .service(backend::game::controller::get_similar_games_handler)
+                    .service(backend::game::controller::get_game_play_facts_handler)
                     .service(backend::game::controller::get_game_handler)
                     .service(backend::game::controller::create_game_handler)
                     .service(
@@ -422,6 +423,7 @@ async fn main() -> std::io::Result<()> {
                     .service(backend::game::controller::search_games_handler)
                     .service(backend::game::controller::search_games_db_handler)
                     .service(backend::game::controller::get_similar_games_handler)
+                    .service(backend::game::controller::get_game_play_facts_handler)
                     .service(backend::game::controller::get_game_handler)
                     .service(backend::game::controller::create_game_handler)
                     .service(

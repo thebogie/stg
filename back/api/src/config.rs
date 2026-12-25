@@ -458,7 +458,10 @@ impl Config {
         BGGConfig {
             api_url: env::var("BGG_API_URL")
                 .unwrap_or_else(|_| "https://api.boardgamegeek.com/".to_string()),
-            api_token: env::var("BGG_API_TOKEN").ok(),
+            api_token: env::var("BGG_API_TOKEN")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
         }
     }
 

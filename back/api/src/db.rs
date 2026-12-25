@@ -79,6 +79,10 @@ pub async fn connect_surreal(database: &DatabaseConfig) -> anyhow::Result<Db> {
                 .await
                 .context("sell listing schema bootstrap")?;
 
+            ensure_game_play_facts_schema(&db)
+                .await
+                .context("game play facts schema bootstrap")?;
+
             Ok(db)
         }
         .await;
@@ -123,6 +127,26 @@ pub async fn ensure_contest_moderation_schema(db: &Db) -> anyhow::Result<()> {
     db.query("DEFINE FIELD IF NOT EXISTS duration_minutes ON contest TYPE option<int>")
         .await
         .context("DEFINE FIELD duration_minutes ON contest")?;
+    Ok(())
+}
+
+/// Cached BGG player count and play time for game pages. Idempotent.
+pub async fn ensure_game_play_facts_schema(db: &Db) -> anyhow::Result<()> {
+    db.query("DEFINE FIELD IF NOT EXISTS min_players ON game TYPE option<int>")
+        .await
+        .context("DEFINE FIELD min_players ON game")?;
+    db.query("DEFINE FIELD IF NOT EXISTS max_players ON game TYPE option<int>")
+        .await
+        .context("DEFINE FIELD max_players ON game")?;
+    db.query("DEFINE FIELD IF NOT EXISTS min_play_minutes ON game TYPE option<int>")
+        .await
+        .context("DEFINE FIELD min_play_minutes ON game")?;
+    db.query("DEFINE FIELD IF NOT EXISTS max_play_minutes ON game TYPE option<int>")
+        .await
+        .context("DEFINE FIELD max_play_minutes ON game")?;
+    db.query("DEFINE FIELD IF NOT EXISTS play_facts_fetched_at ON game TYPE option<datetime>")
+        .await
+        .context("DEFINE FIELD play_facts_fetched_at ON game")?;
     Ok(())
 }
 

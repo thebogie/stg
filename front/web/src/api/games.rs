@@ -1,7 +1,7 @@
 use crate::api::api_url;
 use crate::api::utils::{authenticated_delete, authenticated_get, authenticated_put};
 use log::debug;
-use shared::{ErrorResponse, GameDto, PagedList};
+use shared::{ErrorResponse, GameDto, GamePlayFactsDto, PagedList};
 
 const CATALOG_PAGE_SIZE: u32 = 20;
 
@@ -194,6 +194,25 @@ pub async fn delete_game(id: &str) -> Result<(), String> {
 
     debug!("Successfully deleted game: {}", id);
     Ok(())
+}
+
+pub async fn get_game_play_facts(id: &str) -> Result<GamePlayFactsDto, String> {
+    debug!("Fetching play facts for game: {}", id);
+    let id_param = id.strip_prefix("game/").unwrap_or(id);
+
+    let response = authenticated_get(&format!("{}/play/{}", api_url("/api/games"), id_param))
+        .send()
+        .await
+        .map_err(|e| format!("Failed to fetch game play facts: {}", e))?;
+
+    if !response.ok() {
+        return Err(api_error_message(response, "Failed to fetch game play facts").await);
+    }
+
+    response
+        .json::<GamePlayFactsDto>()
+        .await
+        .map_err(|e| format!("Failed to parse game play facts: {}", e))
 }
 
 pub async fn get_game_analytics(game_id: &str) -> Result<serde_json::Value, String> {

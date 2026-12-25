@@ -50,9 +50,25 @@ pub fn help() -> Html {
                     </section>
 
                     <section class="stg-card p-5 sm:p-6">
+                        <h2 class="font-serif text-xl font-semibold text-ink mb-2">{"How do ratings work?"}</h2>
+                        <p class="text-muted mb-3">
+                            {"Each base game has its own OpenSkill rating. A strong Azul record does not change someone’s Wingspan rating. If a contest lists expansions, those extra titles count toward the first game, which is the base game."}
+                        </p>
+                        <p class="text-muted mb-3">
+                            {"Ratings move only after a moderator approves the contest. The site uses finishing order, not the raw score, because a 40 in one game is not the same as a 40 in another."}
+                        </p>
+                        <p class="text-muted mb-3">
+                            {"New players start near 1500. The displayed number stays conservative until someone has played that game enough times. A player who is new to a game can still be unproven even if they are strong at something else."}
+                        </p>
+                        <p class="text-muted">
+                            {"The overall Skill Rating board is a club standing across games. Open a game to see who is rated for that title."}
+                        </p>
+                    </section>
+
+                    <section class="stg-card p-5 sm:p-6">
                         <h2 class="font-serif text-xl font-semibold text-ink mb-2">{"How do leaderboards and scores work?"}</h2>
                         <p class="text-muted">
-                            {"Leaderboards rank players inside a category such as win rate. Contest scores belong to that game and contest. A score from one game is not compared with a score from another game."}
+                            {"Leaderboards rank players inside a category. Skill Rating uses the OpenSkill standing for that view. Contest scores belong to that game and contest. A score from one game is not compared with a score from another game."}
                         </p>
                     </section>
 
