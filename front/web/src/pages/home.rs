@@ -28,7 +28,15 @@ fn contest_venue_label(contest: &ContestSearchItem) -> String {
     contest
         .venue
         .as_ref()
-        .and_then(|venue| venue.get("name").and_then(|v| v.as_str()))
+        .and_then(|venue| {
+            venue
+                .get("displayName")
+                .or_else(|| venue.get("display_name"))
+                .or_else(|| venue.get("name"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+        })
         .unwrap_or("Venue TBD")
         .to_string()
 }
